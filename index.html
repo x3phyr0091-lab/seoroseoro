@@ -1078,7 +1078,8 @@
       <button class="more-item" id="galleryBtn" type="button">🖼️ 사진 모아보기</button>
       <button class="more-item" id="statsBtn" type="button">📊 추억 돌아보기</button>
       <button class="more-item" id="annivBtn" type="button">🎉 다가오는 기념일</button>
-      <button class="more-item" id="exportBtn" type="button">⬇️ 전체 내보내기 (백업)</button>
+      <button class="more-item" id="exportBtn" type="button">⬇️ 전체 백업 (사진 포함)</button>
+      <button class="more-item" id="exportLiteBtn" type="button">⬇️ 가벼운 백업 (사진 제외)</button>
       <button class="more-item" id="importBtn" type="button">⬆️ 가져오기 (복원)</button>
       <input type="file" id="importInput" accept="application/json,.json" style="display:none" />
       <button class="more-item" id="lockNowBtn" type="button">🔒 화면 잠그기</button>
@@ -1134,7 +1135,7 @@
 
 <div class="overlay" id="addOverlay">
   <div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v106</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
+    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v107</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
     <div class="modal-body">
       <div class="field">
         <div class="photo-drop" id="photoDrop">📷 사진 더하기 (여러 장 가능, 선택)</div>
@@ -4464,17 +4465,51 @@ async function delComment(c) {
     await updateDoc(doc(db, MEM_COL, detailCurrent.id), { comments: remain });
   } catch (e) { toast("지우지 못했어요."); }
 }
-function exportAll() {
+/* 백업: 컬렉션을 한 번에 읽는다. getDoc/getDocs가 멈추는 일이 있어 구독을 한 번 받고 바로 끊는다. */
+var BACKUP_COLS = ["memories", "bucket", "plans", "reviews"];
+function readColOnce(name, ms) {
+  return new Promise(function (resolve, reject) {
+    var unsub = null, done = false;
+    var t = setTimeout(function () { if (done) return; done = true; if (unsub) unsub(); reject(new Error(name + " 시간 초과")); }, ms || 60000);
+    unsub = onSnapshot(collection(db, name), function (snap) {
+      if (done || snap.metadata.fromCache) return;   // 서버에서 받은 최신본만 쓴다
+      done = true; clearTimeout(t);
+      var arr = []; snap.forEach(function (d) { var x = d.data(); x.id = d.id; arr.push(x); });
+      setTimeout(function () { unsub(); }, 0);
+      resolve(arr);
+    }, function (err) { if (done) return; done = true; clearTimeout(t); reject(err); });
+  });
+}
+var exporting = false;
+async function exportAll(withPhotos) {
+  if (exporting) return;
+  exporting = true;
+  toast(withPhotos ? "사진까지 모으는 중이에요… 잠시만요" : "백업을 만드는 중이에요…");
   try {
-    var data = { app: "서로서로", exportedAt: new Date().toISOString(), settings: settings, memories: memories };
-    var blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    var cols = BACKUP_COLS.concat(withPhotos ? [PHOTO_COL] : []);
+    var res = await Promise.all(cols.map(function (c) { return readColOnce(c, withPhotos && c === PHOTO_COL ? 180000 : 60000); }));
+    // 큰 파일도 메모리에서 한 번에 이어붙이지 않도록 조각으로 만든다.
+    var parts = ['{"app":"서로서로","version":2,"exportedAt":', JSON.stringify(new Date().toISOString()),
+      ',"withPhotos":', withPhotos ? "true" : "false", ',"settings":', JSON.stringify(settings || null)];
+    var counts = [];
+    cols.forEach(function (c, i) {
+      parts.push(',' + JSON.stringify(c) + ':[');
+      res[i].forEach(function (x, j) { parts.push((j ? "," : "") + JSON.stringify(x)); });
+      parts.push(']');
+      counts.push(res[i].length);
+    });
+    parts.push('}');
+    var blob = new Blob(parts, { type: "application/json" });
     var url = URL.createObjectURL(blob);
     var a = document.createElement("a");
-    a.href = url; a.download = "우리의기록_백업_" + todayStr() + ".json";
+    a.href = url; a.download = "우리의기록_백업_" + todayStr() + (withPhotos ? "_사진포함" : "") + ".json";
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
-    toast("백업 파일을 내려받았어요 ♥");
-  } catch (e) { toast("백업에 실패했어요."); }
+    setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+    var mb = (blob.size / 1048576).toFixed(1);
+    toast("백업 완료 ♥ 추억 " + counts[0] + " · 버킷 " + counts[1] + " · 일정 " + counts[2] + " · 감상 " + counts[3] + (withPhotos ? " · 사진 " + counts[4] : "") + " (" + mb + "MB)");
+  } catch (e) {
+    toast("백업에 실패했어요. 인터넷 연결을 확인해주세요." + (e && e.message ? " (" + e.message + ")" : ""));
+  } finally { exporting = false; }
 }
 function importBackup(file) {
   var reader = new FileReader();
@@ -4483,20 +4518,30 @@ function importBackup(file) {
     try { data = JSON.parse(e.target.result); }
     catch (err) { toast("백업 파일을 읽지 못했어요. 형식을 확인해주세요."); return; }
     if (!data || !Array.isArray(data.memories)) { toast("'서로서로' 백업 파일이 아니에요."); return; }
-    if (!confirm("백업에서 추억 " + data.memories.length + "개를 가져올까요?\n같은 추억은 최신 내용으로 덮어쓰고, 없던 건 새로 추가돼요.")) return;
+    var names = { memories: "추억", bucket: "버킷", plans: "일정", reviews: "감상" };
+    names[PHOTO_COL] = "사진";
+    var cols = Object.keys(names).filter(function (c) { return Array.isArray(data[c]) && data[c].length; });
+    var summary = cols.map(function (c) { return names[c] + " " + data[c].length + "개"; }).join(", ");
+    if (!confirm("백업에서 " + summary + "를 가져올까요?\n같은 항목은 백업 내용으로 덮어쓰고, 없던 건 새로 추가돼요.\n지금 있는 다른 항목은 지워지지 않아요.")) return;
     var ok = 0, fail = 0;
     // 현재 설정(이름·암호)이 없을 때만 백업의 설정을 복원한다.
     if (data.settings && data.settings.pin && (!settings || !settings.pin)) {
       try { await setDoc(doc(db, SETTINGS_DOC[0], SETTINGS_DOC[1]), data.settings); } catch (e2) {}
     }
-    for (var i = 0; i < data.memories.length; i++) {
-      var m = data.memories[i], id = m.id;
-      var copy = Object.assign({}, m); delete copy.id;
-      try {
-        if (id) await setDoc(doc(db, MEM_COL, String(id)), copy);
-        else await addDoc(collection(db, MEM_COL), copy);
-        ok++;
-      } catch (e3) { fail++; }
+    // 사진을 먼저 넣어야 글이 다시 보일 때 사진이 바로 붙는다.
+    cols.sort(function (a, b) { return (b === PHOTO_COL) - (a === PHOTO_COL); });
+    for (var c = 0; c < cols.length; c++) {
+      var arr = data[cols[c]];
+      for (var i = 0; i < arr.length; i++) {
+        var m = arr[i], id = m.id;
+        var copy = Object.assign({}, m); delete copy.id;
+        try {
+          if (id) await setDoc(doc(db, cols[c], String(id)), copy);
+          else await addDoc(collection(db, cols[c]), copy);
+          ok++;
+        } catch (e3) { fail++; }
+        if (ok && ok % 20 === 0) toast("가져오는 중… " + ok + "개");
+      }
     }
     toast(ok + "개를 가져왔어요" + (fail ? " (" + fail + "개 실패)" : "") + " ♥");
   };
@@ -4539,7 +4584,8 @@ function init() {
     if (el) el.addEventListener("input", scheduleDraftSave);
   });
   $("lockNowBtn").onclick = function () { closeMore(); show("lock"); clearPins($("lockPins")); $("lockErr").textContent = ""; };
-  $("exportBtn").onclick = function () { closeMore(); exportAll(); };
+  $("exportBtn").onclick = function () { closeMore(); exportAll(true); };
+  $("exportLiteBtn").onclick = function () { closeMore(); exportAll(false); };
   $("importBtn").onclick = function () { closeMore(); $("importInput").click(); };
   $("importInput").addEventListener("change", function (e) { if (e.target.files && e.target.files[0]) importBackup(e.target.files[0]); e.target.value = ""; });
   $("searchInput").addEventListener("input", function () { currentPage = 0; renderList(); });
