@@ -1136,7 +1136,7 @@
 
 <div class="overlay" id="addOverlay">
   <div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v110</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
+    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v111</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
     <div class="modal-body">
       <div class="field">
         <div class="photo-drop" id="photoDrop">📷 사진 더하기 (여러 장 가능, 선택)</div>
@@ -1622,10 +1622,12 @@ function renderPresence() {
   var other = ok === "u2" ? settings.name2 : settings.name1;
   var seen = visitDoc["seen_" + ok] || 0;
   var online = !!visitDoc["on_" + ok] && seen && (Date.now() - seen) < PRESENCE_STALE;
-  // 지금 함께 보고 있을 때만 보인다. 마지막 접속 시각은 부담스러울 수 있어 보여주지 않는다.
-  badge.classList.remove("off");
-  $("presenceText").textContent = online ? other + "도 지금 함께 보고 있어요" : "";
-  badge.style.display = online ? "" : "none";
+    // 마지막 접속 시각은 보여주지 않고, 지금 있는지 없는지만 알려준다.
+  var c = other ? other.charCodeAt(other.length - 1) : 0;
+  var eun = (c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28) ? "은" : "는";   // 받침 있으면 '은'
+  badge.classList.toggle("off", !online);
+  $("presenceText").textContent = online ? other + "도 지금 함께 보고 있어요" : other + eun + " 지금 오프라인이에요";
+  badge.style.display = "";
   badge.style.visibility = "";
 }
 
