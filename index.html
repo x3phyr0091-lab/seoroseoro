@@ -308,6 +308,7 @@
 
   .sync-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--cream-dim); margin-top: 8px; }
   .sync-dot { width: 7px; height: 7px; border-radius: 50%; background: #6fbf73; box-shadow: 0 0 8px rgba(111,191,115,.7); }
+  .sync-badge.off .sync-dot { background: #b9b0bd; box-shadow: none; }
 
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
   .tabbar { position: sticky; top: 10px; z-index: 40; display: flex; justify-content: space-between; gap: 2px; background: rgba(255,255,255,.78); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(232,138,180,.28); border-radius: 18px; padding: 6px; margin: 12px 0 4px; box-shadow: 0 6px 22px rgba(190,120,170,.16); }
@@ -935,7 +936,7 @@
       </div>
       <div class="dday"><div class="num" id="ddayNum"></div><div class="label">함께한 날</div></div>
       <div><span class="milestone" id="milestoneEl"></span></div>
-      <div class="sync-badge"><span class="sync-dot"></span> 둘이 실시간으로 함께 보는 중</div>
+      <div class="sync-badge off" id="presenceBadge" style="visibility:hidden"><span class="sync-dot"></span> <span id="presenceText"></span></div>
     </header>
     <div class="toolbar">
       <div class="search">
@@ -1135,7 +1136,7 @@
 
 <div class="overlay" id="addOverlay">
   <div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v108</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
+    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v109</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
     <div class="modal-body">
       <div class="field">
         <div class="photo-drop" id="photoDrop">📷 사진 더하기 (여러 장 가능, 선택)</div>
@@ -1561,6 +1562,7 @@ function subscribeVisits() {
         visitDoc = (snap && snap.exists() ? snap.data() : null) || {};
         if (!settled) { settled = true; clearTimeout(t); resolve(true); }
         updateNotifBadge();
+        renderPresence();
       }, fail);
     } catch (e) { fail(); }
   });
@@ -1596,6 +1598,48 @@ function doUnlock() {
   withTimeout(startVisit(), 7000, "접속 기록").catch(function () {}).then(enterMain);
 }
 
+/* ===== 상대가 지금 앱을 보고 있는지 =====
+   접속 기록 문서에 on_u1/seen_u1 (u2도 같음)을 둔다. 화면을 보고 있는 동안 1분마다 seen 을 갱신하고,
+   화면을 벗어나면 on=false 로 남긴다. 신호가 2분 30초 넘게 끊기면 꺼진 것으로 본다(앱이 갑자기 꺼진 경우). */
+var PRESENCE_BEAT = 60000, PRESENCE_STALE = 150000, presenceTimer = null, presenceStarted = false;
+function sendPresence(on) {
+  if (!db || !me) return;
+  var k = meKey(), f = {};
+  f["on_" + k] = !!on; f["seen_" + k] = Date.now();
+  try { setDoc(doc(db, VISIT_DOC[0], VISIT_DOC[1]), f, { merge: true }).catch(function () {}); } catch (e) {}
+}
+function startPresence() {
+  if (presenceStarted) return; presenceStarted = true;
+  var beat = function () { if (document.visibilityState === "visible") sendPresence(true); };
+  beat();
+  presenceTimer = setInterval(function () { beat(); renderPresence(); }, PRESENCE_BEAT);
+  document.addEventListener("visibilitychange", function () { sendPresence(document.visibilityState === "visible"); renderPresence(); });
+  window.addEventListener("pagehide", function () { sendPresence(false); });
+}
+function agoText(t) {
+  var d = Math.max(0, Date.now() - t), m = Math.floor(d / 60000);
+  if (m < 1) return "방금 전";
+  if (m < 60) return m + "분 전";
+  var h = Math.floor(m / 60); if (h < 24) return h + "시간 전";
+  var dd = Math.floor(h / 24); if (dd < 30) return dd + "일 전";
+  return Math.floor(dd / 30) + "달 전";
+}
+function renderPresence() {
+  var badge = $("presenceBadge"); if (!badge || !settings || !me) return;
+  var ok = meKey() === "u1" ? "u2" : "u1";
+  var other = ok === "u2" ? settings.name2 : settings.name1;
+  var seen = visitDoc["seen_" + ok] || 0;
+  var last = Math.max(seen, visitDoc[ok] || 0);
+  var online = !!visitDoc["on_" + ok] && seen && (Date.now() - seen) < PRESENCE_STALE;
+  var txt;
+  if (online) txt = other + "도 지금 함께 보고 있어요";
+  else if (last) txt = other + " · 마지막 접속 " + agoText(last);
+  else txt = other + "의 접속 기록이 아직 없어요";
+  badge.classList.toggle("off", !online);
+  $("presenceText").textContent = txt;
+  badge.style.visibility = "";
+}
+
 /* ---------- main ---------- */
 function enterMain() {
   if (me) { draftAuthor = me; commentAuthor = me; }
@@ -1608,6 +1652,8 @@ function enterMain() {
   show("main");
   subscribeMemories();
   subscribePlan();
+  startPresence();
+  renderPresence();
 }
 function buildAuthorPicker() {
   var p = $("authorPicker"); p.innerHTML = "";
