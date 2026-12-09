@@ -936,7 +936,7 @@
       </div>
       <div class="dday"><div class="num" id="ddayNum"></div><div class="label">함께한 날</div></div>
       <div><span class="milestone" id="milestoneEl"></span></div>
-      <div class="sync-badge off" id="presenceBadge" style="visibility:hidden"><span class="sync-dot"></span> <span id="presenceText"></span></div>
+      <div class="sync-badge off" id="presenceBadge" style="display:none"><span class="sync-dot"></span> <span id="presenceText"></span></div>
     </header>
     <div class="toolbar">
       <div class="search">
@@ -1136,7 +1136,7 @@
 
 <div class="overlay" id="addOverlay">
   <div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v109</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
+    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v110</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
     <div class="modal-body">
       <div class="field">
         <div class="photo-drop" id="photoDrop">📷 사진 더하기 (여러 장 가능, 선택)</div>
@@ -1616,27 +1616,16 @@ function startPresence() {
   document.addEventListener("visibilitychange", function () { sendPresence(document.visibilityState === "visible"); renderPresence(); });
   window.addEventListener("pagehide", function () { sendPresence(false); });
 }
-function agoText(t) {
-  var d = Math.max(0, Date.now() - t), m = Math.floor(d / 60000);
-  if (m < 1) return "방금 전";
-  if (m < 60) return m + "분 전";
-  var h = Math.floor(m / 60); if (h < 24) return h + "시간 전";
-  var dd = Math.floor(h / 24); if (dd < 30) return dd + "일 전";
-  return Math.floor(dd / 30) + "달 전";
-}
 function renderPresence() {
   var badge = $("presenceBadge"); if (!badge || !settings || !me) return;
   var ok = meKey() === "u1" ? "u2" : "u1";
   var other = ok === "u2" ? settings.name2 : settings.name1;
   var seen = visitDoc["seen_" + ok] || 0;
-  var last = Math.max(seen, visitDoc[ok] || 0);
   var online = !!visitDoc["on_" + ok] && seen && (Date.now() - seen) < PRESENCE_STALE;
-  var txt;
-  if (online) txt = other + "도 지금 함께 보고 있어요";
-  else if (last) txt = other + " · 마지막 접속 " + agoText(last);
-  else txt = other + "의 접속 기록이 아직 없어요";
-  badge.classList.toggle("off", !online);
-  $("presenceText").textContent = txt;
+  // 지금 함께 보고 있을 때만 보인다. 마지막 접속 시각은 부담스러울 수 있어 보여주지 않는다.
+  badge.classList.remove("off");
+  $("presenceText").textContent = online ? other + "도 지금 함께 보고 있어요" : "";
+  badge.style.display = online ? "" : "none";
   badge.style.visibility = "";
 }
 
