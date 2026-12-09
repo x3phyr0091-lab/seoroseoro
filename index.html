@@ -1308,7 +1308,7 @@ const $ = function (id) { return document.getElementById(id); };
 function withTimeout(p, ms, label) { return Promise.race([p, new Promise(function (_, rej) { setTimeout(function () { rej(new Error((label || "응답 없음") + " · " + (ms / 1000) + "초 초과")); }, ms); })]); }
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
 function show(id) { var s = document.querySelectorAll(".screen"); for (var i = 0; i < s.length; i++) s[i].classList.remove("active"); $(id).classList.add("active"); }
-function toast(msg) { var t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._tm); t._tm = setTimeout(function () { t.classList.remove("show"); }, 2400); }
+function toast(msg, ms) { var t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._tm); if (ms === 0) return; t._tm = setTimeout(function () { t.classList.remove("show"); }, ms || 2400); }  /* ms=0 이면 다음 알림까지 계속 보임 */
 function todayStr() { var d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
 function fmtDate(iso) { if (!iso) return ""; var p = iso.split("-"); if (p.length !== 3) return iso; return p[0] + ". " + Number(p[1]) + ". " + Number(p[2]) + "."; }
 function fmtDateRange(m) { if (m && m.endDate && m.endDate !== m.date) return fmtDate(m.date) + " ~ " + fmtDate(m.endDate); return fmtDate(m && m.date); }
@@ -4485,10 +4485,24 @@ var exporting = false;
 async function exportAll(withPhotos) {
   if (exporting) return;
   exporting = true;
-  toast(withPhotos ? "사진까지 모으는 중이에요… 잠시만요" : "백업을 만드는 중이에요…");
   try {
     var cols = BACKUP_COLS.concat(withPhotos ? [PHOTO_COL] : []);
-    var res = await Promise.all(cols.map(function (c) { return readColOnce(c, withPhotos && c === PHOTO_COL ? 180000 : 60000); }));
+    var label = { memories: "추억", bucket: "버킷", plans: "일정", reviews: "감상" }; label[PHOTO_COL] = "사진";
+    var got = {}, t0 = Date.now();
+    // 끝날 때까지 진행 상황을 계속 띄워둔다 (사진이 많으면 오래 걸려서 멈춘 것처럼 보이지 않게)
+    var paint = function () {
+      var sec = Math.floor((Date.now() - t0) / 1000);
+      toast("백업 중… " + cols.map(function (c) { return label[c] + (got[c] != null ? " ✓" : " ⋯"); }).join("  ") + (sec >= 3 ? "  (" + sec + "초)" : ""), 0);
+    };
+    paint();
+    var ticker = setInterval(paint, 1000);
+    var res;
+    try {
+      res = await Promise.all(cols.map(function (c) {
+        return readColOnce(c, withPhotos && c === PHOTO_COL ? 180000 : 60000).then(function (arr) { got[c] = arr.length; paint(); return arr; });
+      }));
+    } finally { clearInterval(ticker); }
+    toast("백업 파일을 만드는 중…", 0);
     // 큰 파일도 메모리에서 한 번에 이어붙이지 않도록 조각으로 만든다.
     var parts = ['{"app":"서로서로","version":2,"exportedAt":', JSON.stringify(new Date().toISOString()),
       ',"withPhotos":', withPhotos ? "true" : "false", ',"settings":', JSON.stringify(settings || null)];
@@ -4507,9 +4521,9 @@ async function exportAll(withPhotos) {
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
     setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
     var mb = (blob.size / 1048576).toFixed(1);
-    toast("백업 완료 ♥ 추억 " + counts[0] + " · 버킷 " + counts[1] + " · 일정 " + counts[2] + " · 감상 " + counts[3] + (withPhotos ? " · 사진 " + counts[4] : "") + " (" + mb + "MB)");
+    toast("백업 완료 ♥ 추억 " + counts[0] + " · 버킷 " + counts[1] + " · 일정 " + counts[2] + " · 감상 " + counts[3] + (withPhotos ? " · 사진 " + counts[4] : "") + " (" + mb + "MB)", 6000);
   } catch (e) {
-    toast("백업에 실패했어요. 인터넷 연결을 확인해주세요." + (e && e.message ? " (" + e.message + ")" : ""));
+    toast("백업에 실패했어요. 인터넷 연결을 확인해주세요." + (e && e.message ? " (" + e.message + ")" : ""), 6000);
   } finally { exporting = false; }
 }
 function importBackup(file) {
@@ -4524,7 +4538,8 @@ function importBackup(file) {
     var cols = Object.keys(names).filter(function (c) { return Array.isArray(data[c]) && data[c].length; });
     var summary = cols.map(function (c) { return names[c] + " " + data[c].length + "개"; }).join(", ");
     if (!confirm("백업에서 " + summary + "를 가져올까요?\n같은 항목은 백업 내용으로 덮어쓰고, 없던 건 새로 추가돼요.\n지금 있는 다른 항목은 지워지지 않아요.")) return;
-    var ok = 0, fail = 0;
+    var ok = 0, fail = 0, total = cols.reduce(function (n, c) { return n + data[c].length; }, 0);
+    toast("가져오는 중… 0 / " + total, 0);
     // 현재 설정(이름·암호)이 없을 때만 백업의 설정을 복원한다.
     if (data.settings && data.settings.pin && (!settings || !settings.pin)) {
       try { await setDoc(doc(db, SETTINGS_DOC[0], SETTINGS_DOC[1]), data.settings); } catch (e2) {}
@@ -4541,10 +4556,10 @@ function importBackup(file) {
           else await addDoc(collection(db, cols[c]), copy);
           ok++;
         } catch (e3) { fail++; }
-        if (ok && ok % 20 === 0) toast("가져오는 중… " + ok + "개");
+        toast("가져오는 중… " + (ok + fail) + " / " + total, 0);
       }
     }
-    toast(ok + "개를 가져왔어요" + (fail ? " (" + fail + "개 실패)" : "") + " ♥");
+    toast(ok + "개를 가져왔어요" + (fail ? " (" + fail + "개 실패)" : "") + " ♥", 6000);
   };
   reader.onerror = function () { toast("파일을 읽지 못했어요."); };
   reader.readAsText(file);
