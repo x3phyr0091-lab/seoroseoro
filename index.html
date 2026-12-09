@@ -854,6 +854,18 @@
   </div>
 </section>
 
+<!-- ============ SIGN IN ============ -->
+<section id="signin" class="screen gate">
+  <div class="gate-card">
+    <div class="flourish"><span>✦</span></div>
+    <h1 id="signinTitle">우리 둘만의 공간</h1>
+    <p class="sub" id="signinMsg">처음 한 번만 Google 계정으로 로그인해주세요.<br/>이 기기에서는 다음부터 묻지 않아요.</p>
+    <button class="btn btn-gold" id="googleBtn" type="button">Google로 로그인</button>
+    <button class="btn" id="signoutBtn" type="button" style="display:none;margin-top:10px">다른 계정으로 로그인</button>
+    <div class="err" id="signinErr"></div>
+  </div>
+</section>
+
 <!-- ============ SETUP ============ -->
 <section id="setup" class="screen gate">
   <div class="gate-card">
@@ -1122,7 +1134,7 @@
 
 <div class="overlay" id="addOverlay">
   <div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v105</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
+    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v106</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
     <div class="modal-body">
       <div class="field">
         <div class="photo-drop" id="photoDrop">📷 사진 더하기 (여러 장 가능, 선택)</div>
@@ -1250,6 +1262,9 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.15.0/fireba
 import {
   getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, addDoc, deleteDoc, collection, onSnapshot, updateDoc, arrayUnion, arrayRemove
 } from 'https://www.gstatic.com/firebasejs/12.15.0/firebase-firestore.js';
+import {
+  getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut
+} from 'https://www.gstatic.com/firebasejs/12.15.0/firebase-auth.js';
 
 /* Firebase 설정 (twogether 프로젝트) */
 const firebaseConfig = {
@@ -1386,6 +1401,70 @@ async function boot() {
     $("configMsg").innerHTML = "앱을 시작하지 못했어요.<br/>(" + esc(e && e.message ? e.message : e) + ")<br/><br/>잠시 후 새로고침(Ctrl+Shift+R) 해주세요.";
     return;
   }
+  // 로그인 확인: 로그인이 안 돼 있으면 Google 로그인 화면, 돼 있으면 데이터 연결로 넘어간다.
+  try {
+    auth = getAuth(app);
+  } catch (e) {
+    $("configTitle").textContent = "연결에 문제가 있어요";
+    $("configMsg").innerHTML = "로그인 기능을 시작하지 못했어요.<br/>(" + esc(e && e.message ? e.message : e) + ")";
+    return;
+  }
+  getRedirectResult(auth).catch(function (e) { showSignin(signinErrMsg(e)); });
+  var authDecided = false;
+  onAuthStateChanged(auth, function (user) {
+    if (user) {
+      if (!authDecided) { authDecided = true; startData(); }
+    } else {
+      authDecided = false;
+      showSignin("");
+    }
+  });
+}
+
+var auth = null;
+function signinErrMsg(e) {
+  var c = (e && e.code) || "";
+  if (c === "auth/popup-closed-by-user" || c === "auth/cancelled-popup-request") return "";
+  if (c === "auth/unauthorized-domain") return "이 주소는 아직 로그인이 허용되지 않았어요. (Firebase 승인된 도메인 확인)";
+  if (c === "auth/operation-not-allowed") return "Google 로그인이 아직 켜져 있지 않아요. (Firebase 설정 확인)";
+  if (c === "auth/network-request-failed") return "인터넷 연결을 확인하고 다시 눌러주세요.";
+  if (c === "auth/web-storage-unsupported") return "이 브라우저에서는 로그인할 수 없어요. 크롬이나 사파리로 열어주세요.";
+  return "로그인하지 못했어요. 카카오톡 안에서 열었다면 크롬·사파리로 열어주세요." + (c ? " (" + c + ")" : "");
+}
+function showSignin(msg, denied) {
+  show("signin");
+  $("signinTitle").textContent = denied ? "들어올 수 없는 계정이에요" : "우리 둘만의 공간";
+  $("signinMsg").innerHTML = denied
+    ? "이 Google 계정(" + esc((auth && auth.currentUser && auth.currentUser.email) || "") + ")은 허용되지 않았어요.<br/>두 사람의 계정으로 다시 로그인해주세요."
+    : "처음 한 번만 Google 계정으로 로그인해주세요.<br/>이 기기에서는 다음부터 묻지 않아요.";
+  $("googleBtn").style.display = denied ? "none" : "";
+  $("signoutBtn").style.display = denied ? "" : "none";
+  $("googleBtn").disabled = false;
+  $("signinErr").textContent = msg || "";
+}
+async function doGoogleSignin() {
+  var btn = $("googleBtn");
+  btn.disabled = true; $("signinErr").textContent = "";
+  var provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  try {
+    await signInWithPopup(auth, provider);
+  } catch (e) {
+    var c = (e && e.code) || "";
+    // 팝업이 막히는 환경(일부 홈화면 앱 등)에서는 페이지 이동 방식으로 다시 시도
+    if (c === "auth/popup-blocked" || c === "auth/operation-not-supported-in-this-environment") {
+      try { await signInWithRedirect(auth, provider); return; } catch (e2) { e = e2; }
+    }
+    btn.disabled = false;
+    $("signinErr").textContent = signinErrMsg(e);
+  }
+}
+function isDenied(err) { return err && (err.code === "permission-denied" || /permission/i.test(err.message || "")); }
+
+function startData() {
+  show("needConfig");
+  $("configTitle").textContent = "잠깐만요";
+  $("configMsg").innerHTML = "둘만의 공간을 준비하고 있어요…";
   // getDoc(한 번 읽기)이 이 환경에서 응답이 멈추는 일이 있어, 실시간 구독(onSnapshot)으로 바꾼다.
   // 첫 응답이 오면 화면을 정하고, 8초 안에 아무 응답이 없으면 일단 설정 화면으로 진행해 화면이 갇히지 않게 한다.
   var decided = false;
@@ -1408,6 +1487,7 @@ async function boot() {
     }, function (err) {
       if (!decided) {
         decided = true;
+        if (isDenied(err)) { showSignin("", true); return; }
         $("configTitle").textContent = "연결에 문제가 있어요";
         $("configMsg").innerHTML = "데이터베이스에 연결하지 못했어요.<br/>(" + esc(err && err.message ? err.message : err) + ")<br/><br/>잠시 후 새로고침(Ctrl+Shift+R) 해주세요.";
       }
@@ -4431,6 +4511,8 @@ function init() {
   buildKeypad($("lockKeypad"), $("lockPins"), doUnlock);
   $("setupBtn").onclick = doSetup;
   $("lockBtn").onclick = doUnlock;
+  $("googleBtn").onclick = doGoogleSignin;
+  $("signoutBtn").onclick = function () { signOut(auth).catch(function () {}).then(function () { location.reload(); }); };
   document.addEventListener("keydown", function (e) {
     var lockActive = $("lock").classList.contains("active");
     var setupActive = $("setup").classList.contains("active");
