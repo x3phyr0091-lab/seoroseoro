@@ -1136,7 +1136,7 @@
 
 <div class="overlay" id="addOverlay">
   <div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v111</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
+    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v112</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
     <div class="modal-body">
       <div class="field">
         <div class="photo-drop" id="photoDrop">📷 사진 더하기 (여러 장 가능, 선택)</div>
@@ -1262,7 +1262,7 @@
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.15.0/firebase-app.js';
 import {
-  getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, addDoc, deleteDoc, collection, onSnapshot, updateDoc, arrayUnion, arrayRemove
+  getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, addDoc, deleteDoc, collection, onSnapshot, updateDoc, arrayUnion, arrayRemove, increment
 } from 'https://www.gstatic.com/firebasejs/12.15.0/firebase-firestore.js';
 import {
   getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut
@@ -1716,10 +1716,15 @@ function subscribeMemories() {
 }
 
 var sortAsc = false;
+var sortMode = "new";   /* new 최신순 → old 과거순 → pop 인기순(많이 본 글) */
+var SORT_LABEL = { "new": "↓ 최신순", "old": "↑ 과거순", "pop": "🔥 인기순" };
 var currentPage = 0;
+function viewsOf(m) { return typeof m.views === "number" ? m.views : 0; }
 function sortMems() {
+  sortAsc = sortMode === "old";
   var dir = sortAsc ? -1 : 1;
   memories.sort(function (a, b) {
+    if (sortMode === "pop" && viewsOf(a) !== viewsOf(b)) return viewsOf(b) - viewsOf(a);
     if (a.date !== b.date) return (a.date < b.date ? 1 : -1) * dir;
     return ((b.createdAt || 0) - (a.createdAt || 0)) * dir;
   });
@@ -1809,7 +1814,7 @@ function makeCardEl(m, i) {
   var titleHtml = stripTags(m.title).trim() ? m.title : "(제목 없음)";
   var excerptHtml = stripTags(m.content).trim() ? '<div class="excerpt">' + m.content + "</div>" : "";
   var cn = commentsOf(m).length, seen = getSeen(m.id);
-  var commentHtml = cn > 0 ? '<span class="cmt-count">💬 ' + cn + '</span>' : "";
+  var commentHtml = (viewsOf(m) > 0 ? '<span class="cmt-count">👁 ' + viewsOf(m) + '</span>' : "") + (cn > 0 ? '<span class="cmt-count">💬 ' + cn + '</span>' : "");
   var reactHtml = "";
   var newBadge = cn > seen ? '<span class="new-badge">새 댓글 ' + (cn - seen) + '</span>' : "";
   card.innerHTML = photoHtml + favBtn + '<div class="body"><div class="meta"><span class="date">' + esc(fmtDateRange(m)) + "</span>" + moodHtml + "</div><h3>" + titleHtml + "</h3>" + excerptHtml + '<div class="foot"><span class="author">' + esc(m.author || "") + "</span>" + placeHtml + reactHtml + commentHtml + newBadge + "</div></div>";
@@ -2534,8 +2539,18 @@ function setupLightbox() {
   box.addEventListener("pointerup", endPtr);
   box.addEventListener("pointercancel", function (e) { if (e && e.pointerId !== undefined) delete pts[e.pointerId]; down = false; pinchStart = 0; });
 }
+/* 조회수: 글을 열 때마다 1 올린다. 같은 글을 잠깐 닫았다 다시 연 건(10분 안) 한 번으로 친다. */
+var _viewedAt = {};
+function countView(m) {
+  if (!m || !m.id || !db) return;
+  var now = Date.now();
+  if (_viewedAt[m.id] && now - _viewedAt[m.id] < 600000) return;
+  _viewedAt[m.id] = now;
+  try { updateDoc(doc(db, MEM_COL, String(m.id)), { views: increment(1) }).catch(function () {}); } catch (e) {}
+}
 function openDetail(m) {
   detailCurrent = m;
+  countView(m);
   var gal = $("detailGallery"), dots = $("galleryDots"), wrap = $("galleryWrap");
   var cover = coverOf(m), cnt = photoCountOf(m);
   dots.classList.add("hide"); dots.innerHTML = "";
@@ -4642,7 +4657,7 @@ function init() {
   $("importBtn").onclick = function () { closeMore(); $("importInput").click(); };
   $("importInput").addEventListener("change", function (e) { if (e.target.files && e.target.files[0]) importBackup(e.target.files[0]); e.target.value = ""; });
   $("searchInput").addEventListener("input", function () { currentPage = 0; renderList(); });
-  $("sortToggle").onclick = function () { sortAsc = !sortAsc; this.textContent = sortAsc ? "↑ 과거순" : "↓ 최신순"; currentPage = 0; renderList(); };
+  $("sortToggle").onclick = function () { sortMode = sortMode === "new" ? "old" : sortMode === "old" ? "pop" : "new"; this.textContent = SORT_LABEL[sortMode]; currentPage = 0; renderList(); };
   ["filterAuthor", "filterFrom", "filterTo"].forEach(function (id) { $(id).onchange = function () { currentPage = 0; renderList(); }; });
   $("filterReset").onclick = function () { $("filterAuthor").value = ""; $("filterFrom").value = ""; $("filterTo").value = ""; currentPage = 0; renderList(); };
   $("photoDrop").onclick = function () { $("photoInput").click(); };
