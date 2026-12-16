@@ -1136,7 +1136,7 @@
 
 <div class="overlay" id="addOverlay">
   <div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v113</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
+    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v114</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
     <div class="modal-body">
       <div class="field">
         <div class="photo-drop" id="photoDrop">📷 사진 더하기 (여러 장 가능, 선택)</div>
@@ -1814,7 +1814,7 @@ function makeCardEl(m, i) {
   var titleHtml = stripTags(m.title).trim() ? m.title : "(제목 없음)";
   var excerptHtml = stripTags(m.content).trim() ? '<div class="excerpt">' + m.content + "</div>" : "";
   var cn = commentsOf(m).length, seen = getSeen(m.id);
-  var commentHtml = (viewsOf(m) > 0 ? '<span class="cmt-count">👁 ' + viewsOf(m) + '</span>' : "") + (cn > 0 ? '<span class="cmt-count">💬 ' + cn + '</span>' : "");
+  var commentHtml = (viewsOf(m) > 0 ? '<span class="cmt-count">조회 ' + viewsOf(m) + '</span>' : "") + (cn > 0 ? '<span class="cmt-count">💬 ' + cn + '</span>' : "");
   var reactHtml = "";
   var newBadge = cn > seen ? '<span class="new-badge">새 댓글 ' + (cn - seen) + '</span>' : "";
   card.innerHTML = photoHtml + favBtn + '<div class="body"><div class="meta"><span class="date">' + esc(fmtDateRange(m)) + "</span>" + moodHtml + "</div><h3>" + titleHtml + "</h3>" + excerptHtml + '<div class="foot"><span class="author">' + esc(m.author || "") + "</span>" + placeHtml + reactHtml + commentHtml + newBadge + "</div></div>";
