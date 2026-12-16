@@ -440,7 +440,7 @@
   .comments-title { font-family:var(--sans); font-size:13px; font-weight:700; color:var(--ink); margin-bottom:12px; letter-spacing:.02em; }
   .comments-title span { color:var(--text-dim); font-weight:400; }
   /* ===== 문단 댓글 ===== */
-  .para-wrap { position:relative; }
+  .para-wrap { position:relative; margin-bottom:1.2em; }
   .para-wrap.has-cmt > .para-body { background:rgba(232,138,180,.09); border-radius:8px; box-shadow:0 0 0 6px rgba(232,138,180,.09); }
   .para-btn { display:inline-flex; align-items:center; gap:3px; vertical-align:middle; margin-left:6px; background:rgba(255,255,255,.75); border:1px solid var(--card-edge); color:var(--text-dim); border-radius:14px; font-family:var(--sans); font-size:11.5px; line-height:1; padding:3px 8px; cursor:pointer; opacity:.55; transition:opacity .15s, background .15s; }
   .para-wrap:hover .para-btn, .para-btn.on, .para-btn.has { opacity:1; }
@@ -1136,7 +1136,7 @@
 
 <div class="overlay" id="addOverlay">
   <div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v112</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
+    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v113</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
     <div class="modal-body">
       <div class="field">
         <div class="photo-drop" id="photoDrop">📷 사진 더하기 (여러 장 가능, 선택)</div>
@@ -4166,37 +4166,69 @@ function docCommentsOf(m) { return commentsOf(m).filter(function (c) { return !c
 function renderParaComments(m) {
   var host = $("detailContent");
   if (!host) return;
-  /* 본문 블록마다 감싸개 + 말풍선 버튼 */
-  var blocks = [];
-  Array.prototype.slice.call(host.children).forEach(function (el) {
-    if (el.classList && el.classList.contains("para-wrap")) return;
-    var tag = (el.tagName || "").toUpperCase();
-    if (tag === "BR" || tag === "SCRIPT" || tag === "STYLE") return;
-    if (!(el.textContent || "").trim() && tag !== "IMG") return;
-    blocks.push(el);
+  /* 쓴 사람이 빈 줄로 나눈 덩어리를 한 문단으로 본다.
+     (예전에는 줄 하나하나를 문단으로 봐서, 엔터만 친 줄마다 말풍선이 붙었다) */
+  var container = host;
+  if (host.children.length === 1 && host.children[0].tagName === "DIV" && host.children[0].getAttribute("style") && host.children[0].children.length) container = host.children[0];   // 글 전체 서체 감싸개
+  var BLOCKY = /^(P|UL|OL|H1|H2|H3|H4|H5|H6|BLOCKQUOTE|TABLE|PRE|HR)$/;
+  var groups = [], cur = null, lines = [], pendingBr = 0;
+  function isBlank(n) {
+    if (n.nodeType === 3) return !n.textContent.trim();
+    if (n.nodeType !== 1) return true;
+    var t = n.tagName;
+    if (t === "SCRIPT" || t === "STYLE") return true;
+    if (t === "IMG" || t === "HR") return false;
+    if (n.querySelector && n.querySelector("img")) return false;
+    return !(n.textContent || "").trim();
+  }
+  function close() { if (cur && cur.nodes.length) groups.push(cur); cur = null; }
+  function push(n, lineText) {
+    if (!cur) cur = { nodes: [], lineKeys: [], lineIdx: [] };
+    cur.nodes.push(n);
+    if (lineText != null) { var k = paraKey(lineText); if (k) { cur.lineKeys.push(k); cur.lineIdx.push(lines.length); lines.push(k); } }
+  }
+  Array.prototype.slice.call(container.childNodes).forEach(function (n) {
+    if (n.nodeType === 1 && (n.classList.contains("para-wrap"))) return;
+    var tag = n.nodeType === 1 ? n.tagName : "";
+    if (tag === "BR") { pendingBr++; if (pendingBr >= 2) { close(); n.parentNode.removeChild(n); return; } if (cur) cur.nodes.push(n); return; }
+    if (isBlank(n)) {
+      if (n.nodeType === 1 && tag !== "SCRIPT" && tag !== "STYLE") { close(); n.parentNode.removeChild(n); }   // 빈 줄 = 문단 나눔
+      else if (cur) cur.nodes.push(n);
+      return;
+    }
+    pendingBr = 0;
+    if (BLOCKY.test(tag)) { close(); push(n, n.textContent); close(); return; }
+    push(n, n.textContent);
   });
-  if (!blocks.length) return;
+  close();
+  if (!groups.length) return;
 
   var all = paraCommentsOf(m);
-  var keys = blocks.map(function (el) { return paraKey(el.textContent); });
+  var keys = groups.map(function (g) { return paraKey(g.nodes.map(function (n) { return n.textContent || ""; }).join("")); });
+  function groupOfKey(k) {
+    var i = keys.indexOf(k); if (i >= 0) return i;
+    for (var j = 0; j < groups.length; j++) if (groups[j].lineKeys.indexOf(k) >= 0) return j;   // 예전에 줄 단위로 단 댓글
+    return -1;
+  }
+  function groupOfLine(li) { for (var j = 0; j < groups.length; j++) if (groups[j].lineIdx.indexOf(li) >= 0) return j; return -1; }
   /* 글을 고쳐서 짝이 사라진 댓글은 저장 당시 순번으로 되살림 */
+  var placed = all.map(function (c) {
+    var g = groupOfKey(c.para);
+    if (g < 0 && typeof c.pIdx === "number") g = c.pg ? (c.pIdx < groups.length ? c.pIdx : -1) : groupOfLine(c.pIdx);
+    return g;
+  });
   function commentsFor(i) {
-    var k = keys[i];
-    return all.filter(function (c) {
-      if (c.para === k) return true;
-      if (keys.indexOf(c.para) >= 0) return false;
-      return (typeof c.pIdx === "number") && c.pIdx === i;
-    }).sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
+    return all.filter(function (c, ci) { return placed[ci] === i; }).sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
   }
 
-  blocks.forEach(function (el, i) {
+  groups.forEach(function (g, i) {
     var wrap = document.createElement("div");
     wrap.className = "para-wrap";
-    el.parentNode.insertBefore(wrap, el);
+    container.insertBefore(wrap, g.nodes[0]);
     var body = document.createElement("div");
     body.className = "para-body";
     wrap.appendChild(body);
-    body.appendChild(el);
+    g.nodes.forEach(function (n) { body.appendChild(n); });
 
     var list = commentsFor(i);
     var btn = document.createElement("button");
@@ -4204,7 +4236,11 @@ function renderParaComments(m) {
     btn.className = "para-btn" + (list.length ? " has" : "");
     btn.textContent = list.length ? "💬 " + list.length : "💬";
     btn.setAttribute("aria-label", "이 문단에 댓글");
-    body.appendChild(btn);
+    /* 말풍선은 문단 마지막 줄 끝에 붙인다 */
+    var last = null;
+    for (var q = g.nodes.length - 1; q >= 0; q--) { if (!isBlank(g.nodes[q]) || g.nodes[q].tagName === "IMG") { last = g.nodes[q]; break; } }
+    if (last && last.nodeType === 1 && /^(DIV|P|H1|H2|H3|H4|H5|H6|BLOCKQUOTE)$/.test(last.tagName) && !last.querySelector("img")) last.appendChild(btn);
+    else body.appendChild(btn);
     if (list.length) wrap.classList.add("has-cmt");
 
     var panel = document.createElement("div");
@@ -4305,7 +4341,7 @@ function buildParaPanel(panel, m, key, idx) {
 }
 async function sendParaComment(key, idx, text) {
   if (!detailCurrent) return;
-  var c = { cid: "c" + Date.now() + Math.random().toString(36).slice(2, 6), at: Date.now(), author: commentAuthor || "나", text: text, para: key, pIdx: idx };
+  var c = { cid: "c" + Date.now() + Math.random().toString(36).slice(2, 6), at: Date.now(), author: commentAuthor || "나", text: text, para: key, pIdx: idx, pg: 1 };   /* pg: 순번이 문단(빈 줄로 나눈 덩어리) 기준 */
   var ref = doc(db, MEM_COL, detailCurrent.id);
   try {
     await setDoc(ref, { comments: commentsOf(detailCurrent).concat([c]) }, { merge: true });
