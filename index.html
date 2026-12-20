@@ -359,6 +359,13 @@
   .react-btn { border: 1px solid var(--card-edge); background: rgba(255,255,255,.6); border-radius: 999px; padding: 6px 12px; font-size: 14px; cursor: pointer; font-family: var(--sans); color: var(--text); }
   .react-btn.mine { background: rgba(232,138,180,.2); border-color: var(--gold); font-weight: 700; }
   .react-mini { font-size: 11.5px; color: var(--text-dim); }
+  .post-like-row { display:flex; align-items:center; gap:10px; margin:18px 0 4px; }
+  .post-like { display:inline-flex; align-items:center; gap:6px; border:1px solid var(--card-edge); background:rgba(255,255,255,.7); border-radius:999px; padding:8px 16px; font-family:var(--sans); font-size:14px; color:var(--text-dim); cursor:pointer; transition:transform .12s, background .15s; }
+  .post-like svg { width:18px; height:18px; }
+  .post-like.on { color:#e0567f; border-color:rgba(224,86,127,.45); background:rgba(232,138,180,.14); font-weight:700; }
+  .post-like:active { transform:scale(.94); }
+  .post-like-who { font-size:12.5px; color:var(--text-dim); }
+  .card .like-count { font-size:11.5px; color:#e0567f; }
   @media (max-width: 560px) { .wrap { padding: 0 14px 60px; } .grid { grid-template-columns: 1fr; gap: 18px; } header { padding: 36px 0 10px; } }
   /* ===== 서식 툴바 & 에디터 (v6) ===== */
   /* ===== 서식 툴바 & 에디터 ===== */
@@ -1136,7 +1143,7 @@
 
 <div class="overlay" id="addOverlay">
   <div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v114</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
+    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v115</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
     <div class="modal-body">
       <div class="field">
         <div class="photo-drop" id="photoDrop">📷 사진 더하기 (여러 장 가능, 선택)</div>
@@ -1240,6 +1247,7 @@
       <div class="detail-meta" id="detailMeta"></div>
       <div class="detail-moods" id="detailMoods"></div>
       <div class="detail-content" id="detailContent"></div>
+      <div class="post-like-row"><button class="post-like" id="postLikeBtn" type="button"></button><span class="post-like-who" id="postLikeWho"></span></div>
       <div class="detail-foot"><span id="detailFoot"></span><span class="detail-acts"><button class="edit-link" id="detailEdit">수정</button><button class="del-link" id="detailDel">이 추억 지우기</button></span></div>
       <div class="comments" id="commentSection">
         <div class="comments-title">댓글 <span id="commentCount"></span></div>
@@ -1691,6 +1699,7 @@ function subscribeMemories() {
       if (fresh) {
         detailCurrent = fresh;
         renderComments(fresh);
+        renderPostLike(fresh);
         var host = $("detailContent");
         var wraps = Array.prototype.slice.call(host.querySelectorAll(".para-wrap"));
         var openIdx = [];
@@ -1815,7 +1824,8 @@ function makeCardEl(m, i) {
   var excerptHtml = stripTags(m.content).trim() ? '<div class="excerpt">' + m.content + "</div>" : "";
   var cn = commentsOf(m).length, seen = getSeen(m.id);
   var commentHtml = (viewsOf(m) > 0 ? '<span class="cmt-count">조회 ' + viewsOf(m) + '</span>' : "") + (cn > 0 ? '<span class="cmt-count">💬 ' + cn + '</span>' : "");
-  var reactHtml = "";
+  var lk = postLikesOf(m).length;
+  var reactHtml = lk ? '<span class="like-count">♥ ' + lk + '</span>' : "";
   var newBadge = cn > seen ? '<span class="new-badge">새 댓글 ' + (cn - seen) + '</span>' : "";
   card.innerHTML = photoHtml + favBtn + '<div class="body"><div class="meta"><span class="date">' + esc(fmtDateRange(m)) + "</span>" + moodHtml + "</div><h3>" + titleHtml + "</h3>" + excerptHtml + '<div class="foot"><span class="author">' + esc(m.author || "") + "</span>" + placeHtml + reactHtml + commentHtml + newBadge + "</div></div>";
   card.onclick = function () { openDetail(m); };
@@ -2604,8 +2614,35 @@ function openDetail(m) {
   $("commentText").value = ""; autoGrow($("commentText"));
   renderComments(m);
   renderParaComments(m);
+  renderPostLike(m);
 }
 function closeDetail() { $("detailOverlay").classList.remove("active"); document.body.style.overflow = ""; $("globalClose").classList.remove("on"); editingParaCid = null; detailCurrent = null; renderList(); }
+
+/* ---------- 글 좋아요 (한 사람당 하트 하나) ---------- */
+function postLikesOf(m) { return Array.isArray(m && m.likes) ? m.likes : []; }
+var HEART_SVG = function (on) { return '<svg viewBox="0 0 24 24" fill="' + (on ? "currentColor" : "none") + '" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.6 3.9 12.9a5 5 0 0 1 7.1-7l1 1 1-1a5 5 0 0 1 7.1 7z"></path></svg>'; };
+function renderPostLike(m) {
+  var btn = $("postLikeBtn"), who = $("postLikeWho"); if (!btn || !m) return;
+  var arr = postLikesOf(m), my = meName();
+  var mine = arr.some(function (l) { return l.a === my; });
+  btn.className = "post-like" + (mine ? " on" : "");
+  btn.innerHTML = HEART_SVG(mine) + "<span>좋아요" + (arr.length ? " " + arr.length : "") + "</span>";
+  btn.setAttribute("aria-label", mine ? "좋아요 취소" : "좋아요");
+  var others = arr.filter(function (l) { return l.a !== my; }).map(function (l) { return l.a; });
+  who.textContent = (mine && others.length) ? "둘 다 좋아해요 💕" : others.length ? others.join(", ") + "님이 좋아해요" : "";
+}
+var postLikeBusy = false;
+async function togglePostLike() {
+  if (!detailCurrent || postLikeBusy) return;
+  postLikeBusy = true;
+  var my = meName(), arr = postLikesOf(detailCurrent).slice();
+  var i = -1; for (var k = 0; k < arr.length; k++) if (arr[k].a === my) { i = k; break; }
+  if (i > -1) arr.splice(i, 1); else arr.push({ a: my, at: Date.now() });
+  detailCurrent.likes = arr; renderPostLike(detailCurrent);   // 누르자마자 바로 보이게
+  try { await updateDoc(doc(db, MEM_COL, detailCurrent.id), { likes: arr }); }
+  catch (err) { toast("좋아요를 남기지 못했어요."); }
+  postLikeBusy = false;
+}
 
 /* ---------- reactions ---------- */
 var REACTS = ["❤️", "😂", "😮", "👍", "🥺"];
@@ -3880,13 +3917,20 @@ function collectNewItems() {
     (m.comments || []).forEach(function (c) {
       var cid = "cmt:" + m.id + ":" + cidOf(c);
       if ((c.at || 0) > base && !mine(c.author) && !read.has(cid)) arr.push({ kind: "comment", id: cid, time: c.at || 0, m: m, c: c });
-      /* 내가 쓴 댓글에 상대가 눌러준 하트 */
+      /* 내가 쓴 글에 상대가 누른 좋아요는 아래에서 */
       if (mine(c.author)) {
         (Array.isArray(c.likes) ? c.likes : []).forEach(function (l) {
           var lid = "like:" + m.id + ":" + cidOf(c) + ":" + l.a;
           if ((l.at || 0) > base && !mine(l.a) && !read.has(lid)) arr.push({ kind: "like", id: lid, time: l.at || 0, m: m, c: c, who: l.a });
         });
       }
+    });
+  });
+  memories.forEach(function (m) {
+    if (!mine(m.author)) return;
+    postLikesOf(m).forEach(function (l) {
+      var lid = "plike:" + m.id + ":" + l.a;
+      if ((l.at || 0) > base && !mine(l.a) && !read.has(lid)) arr.push({ kind: "postLike", id: lid, time: l.at || 0, m: m, who: l.a });
     });
   });
   bucketItems.forEach(function (b) {
@@ -3931,6 +3975,10 @@ function renderNotif() {
       ico = "💬";
       title = (it.c.author ? esc(it.c.author) + "님의 " : "") + "새 댓글";
       desc = (it.c.text || "") + "  —  " + (stripTags(it.m.title) || "추억");
+    } else if (it.kind === "postLike") {
+      ico = "💗";
+      title = esc(it.who || "") + "님이 내 글을 좋아해요";
+      desc = stripTags(it.m.title) || "추억";
     } else if (it.kind === "like") {
       ico = "💗";
       title = esc(it.who || "") + "님이 하트를 눌렀어요";
@@ -4963,6 +5011,7 @@ function init() {
   setupFloatCloseButtons();
   setupBackButton();
   $("detailDel").onclick = deleteCurrent;
+  $("postLikeBtn").onclick = togglePostLike;
   $("detailEdit").onclick = editCurrent;
   $("tabHome").onclick = function () { closeCal(); closeMore(); closePlan(); closeBucket(); closeReview(); setTab("home"); window.scrollTo({ top: 0, behavior: "smooth" }); };
   $("tabCal").onclick = function () { closeMore(); closePlan(); closeBucket(); closeReview(); openCal(); setTab("cal"); };
