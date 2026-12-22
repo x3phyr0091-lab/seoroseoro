@@ -1143,7 +1143,7 @@
 
 <div class="overlay" id="addOverlay">
   <div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v116</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
+    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v117</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
     <div class="modal-body">
       <div class="field">
         <div class="photo-drop" id="photoDrop">📷 사진 더하기 (여러 장 가능, 선택)</div>
@@ -1482,6 +1482,8 @@ function startData() {
   function goLock(s) {
     settings = s;
     show("lock");
+    /* 암호를 누르는 동안 글 목록과 접속 기록을 미리 받아둔다 → 들어가자마자 목록이 뜬다 */
+    setTimeout(function () { try { subscribeVisits(); if (!memUnsub) subscribeMemories(); } catch (e) {} }, 0);
     buildWhoRow();
     setTimeout(function () { var el = $("lockPins").querySelector("input"); if (el) el.focus(); }, 300);
   }
@@ -1649,7 +1651,7 @@ function enterMain() {
   $("milestoneEl").textContent = nextMilestone();
   buildAuthorPicker();
   show("main");
-  subscribeMemories();
+  if (memUnsub) renderList(); else subscribeMemories();   /* 잠금화면에서 미리 받아둔 게 있으면 그대로 */
   subscribePlan();
   startPresence();
   renderPresence();
@@ -1693,10 +1695,14 @@ function subscribeMemories() {
   memUnsub = onSnapshot(collection(db, MEM_COL), function (snapshot) {
     memories = [];
     snapshot.forEach(function (d) { var data = d.data(); data.id = d.id; memories.push(data); });
-    renderList();
+    /* 글을 보고 있는 동안엔 뒤의 목록을 다시 그리지 않는다(조회수·좋아요 하나 바뀔 때마다 폰이 버벅였다).
+       닫을 때 closeDetail 이 목록을 다시 그린다. */
+    if (!detailCurrent) renderList(); else updateNotifBadge();
     if (detailCurrent) {
       var fresh = memories.filter(function (m) { return m.id === detailCurrent.id; })[0];
       if (fresh) {
+        var prevD = detailCurrent;
+        var bodySame = (fresh.content || "") === (prevD.content || "") && JSON.stringify(fresh.comments || []) === JSON.stringify(prevD.comments || []);
         detailCurrent = fresh;
         renderComments(fresh);
         renderPostLike(fresh);
@@ -1708,7 +1714,7 @@ function subscribeMemories() {
           if (pp && pp.classList.contains("on")) openIdx.push(wi);
         });
         var focused = document.activeElement && document.activeElement.tagName === "TEXTAREA";
-        if (!focused) {
+        if (!focused && !bodySame) {
           host.innerHTML = fresh.content || "";
           renderParaComments(fresh);
           var nw = host.querySelectorAll(".para-wrap");
