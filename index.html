@@ -1143,7 +1143,7 @@
 
 <div class="overlay" id="addOverlay">
   <div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v115</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
+    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v116</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
     <div class="modal-body">
       <div class="field">
         <div class="photo-drop" id="photoDrop">📷 사진 더하기 (여러 장 가능, 선택)</div>
@@ -1779,6 +1779,44 @@ async function loadPhotos(m) {
   }
   return photosOf(m);
 }
+/* 상세 화면용: 사진을 한꺼번에 30장씩 요청하면 첫 장도 늦게 뜬다.
+   지금 보고 있는 사진과 가까운 것부터 3장씩 차례로 받는다. 넘기면 그 근처를 먼저 받는다. */
+function loadPhotosNear(m, gal, cb) {
+  var ids = m.photoIds || [];
+  if (!ids.length) { photosOf(m).forEach(function (src, i) { cb(i, src); }); return; }
+  var state = new Array(ids.length), active = 0, LANES = 3;   // state: undefined 대기, 1 받는 중, 2 끝
+  function curIdx() { var w = gal.clientWidth || 1; return Math.max(0, Math.min(ids.length - 1, Math.round(gal.scrollLeft / w))); }
+  function pickNext() {
+    var c = curIdx(), best = -1, bd = 1e9;
+    for (var i = 0; i < ids.length; i++) {
+      if (state[i]) continue;
+      var d = i >= c ? i - c : (c - i) * 1.5;   // 앞쪽(다음 사진)을 조금 더 먼저
+      if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+  }
+  function pump() {
+    while (active < LANES) {
+      var i = pickNext(); if (i < 0) return;
+      state[i] = 1;
+      var pid = ids[i];
+      if (_photoDocCache[pid]) { state[i] = 2; if (cb(i, _photoDocCache[pid]) === false) return; continue; }
+      active++;
+      (function (i, pid) {
+        getDoc(doc(db, PHOTO_COL, pid)).then(function (snap) {
+          var dd = snap.exists() ? snap.data() : null;
+          if (dd && dd.data) { _photoDocCache[pid] = dd.data; return cb(i, dd.data); }
+        }).catch(function () {}).then(function (keep) {
+          state[i] = 2; active--;
+          if (keep !== false) pump();
+        });
+      })(i, pid);
+    }
+  }
+  var onScroll = function () { if (detailCurrent !== m) { gal.removeEventListener("scroll", onScroll); return; } pump(); };
+  gal.addEventListener("scroll", onScroll, { passive: true });
+  pump();
+}
 /* 전부 모일 때까지 기다리지 않고, 도착한 사진부터 하나씩 넘겨줌 */
 function loadPhotosEach(m, cb) {
   if (m.photoIds && m.photoIds.length) {
@@ -2138,30 +2176,40 @@ function applyDraftToForm(d) {
 
 var TOTAL_PHOTO_LIMIT = 950000; // 한 추억의 모든 사진 합계 한도(바이트). Firestore 1MB 문서 여유분.
 function curPhotoBytes() { var s = 0; for (var i = 0; i < draftPhotos.length; i++) { var d = draftPhotos[i] && draftPhotos[i].d; if (d) s += d.length * 0.75; } return s; }
-function compressImage(file, targetBytes) {
+/* 사진 줄이기. 원본(수 MB)을 글자로 한 번 바꾼 뒤 다시 그리던 방식이 폰에서 느려서,
+   파일을 바로 그림으로 읽는다. 크기도 폰·PC 화면에 충분한 1280px·약 300KB 이하로 맞춘다(전에는 1600px·620KB). */
+var PHOTO_TARGET = 300000;
+function loadImageFast(file) {
+  if (window.createImageBitmap) {
+    return createImageBitmap(file, { imageOrientation: "from-image" }).catch(function () { return createImageBitmap(file); }).catch(function () { return loadImageByUrl(file); });
+  }
+  return loadImageByUrl(file);
+}
+function loadImageByUrl(file) {
   return new Promise(function (resolve, reject) {
-    var reader = new FileReader();
-    reader.onload = function (e) {
-      var img = new Image();
-      img.onload = function () {
-        function render(maxDim, quality) {
-          var w = img.width, h = img.height;
-          if (w > h && w > maxDim) { h = Math.round(h * maxDim / w); w = maxDim; }
-          else if (h >= w && h > maxDim) { w = Math.round(w * maxDim / h); h = maxDim; }
-          var canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h;
-          canvas.getContext("2d").drawImage(img, 0, 0, w, h);
-          return canvas.toDataURL("image/jpeg", quality);
-        }
-        var tries = [[1500, 0.8], [1300, 0.74], [1100, 0.68], [950, 0.6], [820, 0.54], [680, 0.48]];
-        var out = render(1600, 0.82);
-        for (var k = 0; k < tries.length && out.length * 0.75 > targetBytes; k++) {
-          out = render(tries[k][0], tries[k][1]);
-        }
-        resolve(out);
-      };
-      img.onerror = reject; img.src = e.target.result;
-    };
-    reader.onerror = reject; reader.readAsDataURL(file);
+    var url = URL.createObjectURL(file), img = new Image();
+    img.onload = function () { resolve(img); setTimeout(function () { URL.revokeObjectURL(url); }, 0); };
+    img.onerror = function (e) { URL.revokeObjectURL(url); reject(e); };
+    img.src = url;
+  });
+}
+function compressImage(file, targetBytes) {
+  targetBytes = Math.min(targetBytes || PHOTO_TARGET, PHOTO_TARGET);
+  return loadImageFast(file).then(function (img) {
+    var W = img.width, H = img.height;
+    function render(maxDim, quality) {
+      var w = W, h = H;
+      if (w > h && w > maxDim) { h = Math.round(h * maxDim / w); w = maxDim; }
+      else if (h >= w && h > maxDim) { w = Math.round(w * maxDim / h); h = maxDim; }
+      var canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h;
+      canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+      return canvas.toDataURL("image/jpeg", quality);
+    }
+    var tries = [[1280, 0.7], [1100, 0.64], [950, 0.58], [820, 0.52], [680, 0.46]];
+    var out = render(1280, 0.78);
+    for (var k = 0; k < tries.length && out.length * 0.75 > targetBytes; k++) out = render(tries[k][0], tries[k][1]);
+    if (img.close) try { img.close(); } catch (e) {}
+    return out;
   });
 }
 function dropLabel() { return "📷 사진·GIF 더하기 (여러 장 가능, 선택)"; }
@@ -2593,10 +2641,11 @@ function openDetail(m) {
     var multi0 = cnt > 1;
     $("galPrev").classList.toggle("hide", !multi0);
     $("galNext").classList.toggle("hide", !multi0);
-    loadPhotosEach(m, function (i, src) {
-      if (detailCurrent !== m) return;
+    loadPhotosNear(m, gal, function (i, src) {
+      if (detailCurrent !== m) return false;
       loaded[i] = src;
       if (imgEls[i]) { imgEls[i].src = src; imgEls[i].classList.remove("ph-load"); }
+      return true;
     });
   } else { wrap.style.display = "none"; gal.innerHTML = ""; }
   $("detailTitle").innerHTML = stripTags(m.title).trim() ? m.title : "(제목 없음)";
