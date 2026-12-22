@@ -1092,6 +1092,7 @@
       <button class="more-item" id="galleryBtn" type="button">🖼️ 사진 모아보기</button>
       <button class="more-item" id="statsBtn" type="button">📊 추억 돌아보기</button>
       <button class="more-item" id="annivBtn" type="button">🎉 다가오는 기념일</button>
+      <button class="more-item" id="midAllBtn" type="button">⚡ 예전 사진 빨리 뜨게 하기</button>
       <button class="more-item" id="exportBtn" type="button">⬇️ 전체 백업 (사진 포함)</button>
       <button class="more-item" id="exportLiteBtn" type="button">⬇️ 가벼운 백업 (사진 제외)</button>
       <button class="more-item" id="importBtn" type="button">⬆️ 가져오기 (복원)</button>
@@ -1149,7 +1150,7 @@
 
 <div class="overlay" id="addOverlay">
   <div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v119</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
+    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v120</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
     <div class="modal-body">
       <div class="field">
         <div class="photo-drop" id="photoDrop">📷 사진 더하기 (여러 장 가능, 선택)</div>
@@ -1867,7 +1868,7 @@ function saveMid(pid, b64) {
 function backfillMid(memId, pid, b64) {
   if (_midSeen[pid] || !wantsMid(b64)) return;
   _midSeen[pid] = 1;
-  _midQueue = _midQueue.then(function () { return saveMid(pid, b64); }).then(function (ok) {
+  _midQueue = _midQueue.then(waitViewIdle).then(function () { return saveMid(pid, b64); }).then(function (ok) {
     if (!ok) return;
     (_midMark[memId] = _midMark[memId] || []).push(pid);
     clearTimeout(_midTimer);
@@ -1885,8 +1886,69 @@ function fetchFull(pid) {
     return null;
   });
 }
+/* 지금 보는 사진을 받는 동안에는 사본 만들기를 미룬다 (같이 하면 보는 사진이 늦어진다) */
+var _viewLoads = 0;
+function waitViewIdle() {
+  return new Promise(function (res) { (function chk() { if (_viewLoads <= 0) res(); else setTimeout(chk, 400); })(); });
+}
+/* 예전 글 전체의 사본을 한 번에 만든다. 글 하나가 끝날 때마다 기록해서, 중간에 꺼도 다음에 이어서 한다. */
+var midAllOn = false;
+function midTodo() {
+  return memories.filter(function (m) {
+    return !m.midDone && (m.photoIds || []).some(function (pid) { return (m.midIds || []).indexOf(pid) < 0; });
+  });
+}
+async function runMidAll() {
+  if (midAllOn) { midAllOn = false; toast("이 글까지만 하고 멈출게요"); return; }
+  var todo = midTodo();
+  if (!todo.length) { toast("이미 모든 사진이 준비돼 있어요 ♥"); return; }
+  var jobs = todo.map(function (m) { return { id: m.id, pids: m.photoIds.filter(function (pid) { return (m.midIds || []).indexOf(pid) < 0; }) }; });
+  var total = jobs.reduce(function (n, j) { return n + j.pids.length; }, 0), done = 0, fail = 0;
+  if (!confirm("예전 글 " + jobs.length + "개의 사진 " + total + "장을 준비할까요?\n\n사진을 한 번씩 다 받아야 해서 와이파이에 연결된 PC를 추천해요. 끝날 때까지 이 화면을 켜두세요.\n원본 사진은 그대로 있어요.")) return;
+  midAllOn = true;
+  var paint = function () { toast("⚡ 사진 준비 중… " + done + " / " + total + "장 (멈추려면 더보기에서 다시 누르기)", 0); };
+  paint();
+  for (var j = 0; j < jobs.length && midAllOn; j++) {
+    var job = jobs[j], made = [], bad = 0, next = 0;
+    var lane = async function () {
+      while (next < job.pids.length) {
+        var pid = job.pids[next++];
+        try {
+          var b64 = _photoDocCache[pid];
+          if (!b64) {
+            var snap = await withTimeout(getDoc(doc(db, PHOTO_COL, pid)), 40000, "사진");
+            b64 = snap.exists() ? (snap.data().data || null) : null;
+          }
+          if (wantsMid(b64)) {
+            _midSeen[pid] = 1;
+            var mid = await makeThumb(b64, 960, 0.7);
+            if (mid && mid.length <= b64.length * 0.8) {
+              await withTimeout(setDoc(doc(db, MID_COL, pid), { data: mid }), 40000, "사진");
+              made.push(pid);
+            }
+          }
+        } catch (e) { bad++; fail++; }
+        done++; paint();
+      }
+    };
+    await Promise.all([lane(), lane(), lane()]);
+    var f = {};
+    if (made.length) f.midIds = arrayUnion.apply(null, made);
+    if (!bad) f.midDone = true;
+    if (Object.keys(f).length) { try { await withTimeout(updateDoc(doc(db, MEM_COL, job.id), f), 20000, "기록"); } catch (e) { fail++; } }
+  }
+  var stopped = !midAllOn; midAllOn = false;
+  toast(fail ? "일부 사진을 준비하지 못했어요. 나중에 다시 눌러주세요." : stopped ? "멈췄어요. 다음에 누르면 이어서 해요." : "다 됐어요 ♥ 이제 예전 글 사진도 빨리 떠요", 8000);
+}
 /* 글 안에서 보여줄 사진: 사본이 있으면 사본, 없으면 원본 */
 function fetchForView(m, pid) {
+  _viewLoads++;
+  var over = false, end = function () { if (!over) { over = true; _viewLoads--; } };
+  setTimeout(end, 20000);
+  var p = fetchForView0(m, pid); p.then(end, end);
+  return p;
+}
+function fetchForView0(m, pid) {
   if (_midCache[pid]) return Promise.resolve(_midCache[pid]);
   if (_photoDocCache[pid]) { backfillMid(m.id, pid, _photoDocCache[pid]); return Promise.resolve(_photoDocCache[pid]); }
   function full() { return fetchFull(pid).then(function (d) { if (d) backfillMid(m.id, pid, d); return d; }); }
@@ -4861,6 +4923,7 @@ function init() {
     if (el) el.addEventListener("input", scheduleDraftSave);
   });
   $("lockNowBtn").onclick = function () { closeMore(); show("lock"); clearPins($("lockPins")); $("lockErr").textContent = ""; };
+  $("midAllBtn").onclick = function () { closeMore(); runMidAll(); };
   $("exportBtn").onclick = function () { closeMore(); exportAll(true); };
   $("exportLiteBtn").onclick = function () { closeMore(); exportAll(false); };
   $("importBtn").onclick = function () { closeMore(); $("importInput").click(); };
