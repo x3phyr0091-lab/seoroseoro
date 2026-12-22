@@ -185,6 +185,44 @@
   .page-btn { background:rgba(255,255,255,.7); border:1px solid var(--card-edge); border-radius:999px; padding:8px 16px; font-size:13.5px; color:var(--ink); font-family:var(--sans); font-weight:600; cursor:pointer; }
   .page-btn:hover:not(:disabled) { border-color:var(--gold); }
   .page-btn:disabled { opacity:.4; cursor:default; }
+  .pager { flex-wrap:wrap; }
+  .page-jump { position:relative; }
+  .page-jump select { appearance:none; -webkit-appearance:none; background:var(--gold); color:#fff; border:none; border-radius:999px; padding:9px 30px 9px 18px; font-size:14px; font-weight:700; font-family:var(--sans); cursor:pointer; text-align:center; max-width:150px; box-shadow:0 6px 16px -8px rgba(224,86,127,.7); }
+  .page-jump::after { content:"▾"; position:absolute; right:13px; top:50%; transform:translateY(-52%); color:#fff; font-size:12px; pointer-events:none; }
+  .page-nums { flex-basis:100%; display:flex; justify-content:center; align-items:center; gap:6px; }
+  .page-nums button { width:38px; height:38px; border-radius:50%; border:1px solid var(--card-edge); background:rgba(255,255,255,.7); color:var(--ink); font-family:var(--sans); font-size:13.5px; font-weight:600; cursor:pointer; padding:0; }
+  .page-nums button.on { background:rgba(232,138,180,.2); border-color:var(--gold); color:#c94f7c; cursor:default; }
+  .page-nums span { color:var(--text-dim); width:14px; text-align:center; }
+  /* ===== 사진 펼쳐보기 ===== */
+  .gal-all { position:absolute; right:10px; bottom:12px; z-index:6; display:inline-flex; align-items:center; gap:6px; border:1px solid rgba(255,255,255,.5); background:rgba(40,26,44,.62); color:#fff; border-radius:999px; padding:8px 14px; font-family:var(--sans); font-size:12.5px; font-weight:700; cursor:pointer; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); }
+  .gal-all.hide { display:none; }
+  .gal-all svg { width:14px; height:14px; }
+  .pa-grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; }
+  @media (min-width:700px) { .pa-grid { grid-template-columns:repeat(5, 1fr); } }
+  .pa-cell { position:relative; aspect-ratio:1/1; border:none; padding:0; border-radius:10px; overflow:hidden; cursor:zoom-in; background:rgba(60,40,55,.08); }
+  .pa-cell img { width:100%; height:100%; object-fit:cover; display:block; animation:paIn .45s cubic-bezier(.2,.7,.2,1) both; }
+  .pa-cell.wait { animation:phShimmer 1.1s linear infinite; background:linear-gradient(100deg, rgba(60,40,55,.06) 30%, rgba(60,40,55,.13) 50%, rgba(60,40,55,.06) 70%); background-size:220% 100%; }
+  .pa-cell .n { position:absolute; left:6px; bottom:5px; font-size:10.5px; color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.7); font-family:var(--sans); }
+  @keyframes paIn { from { opacity:0; transform:scale(1.08); } to { opacity:1; transform:none; } }
+  /* ===== 누르기·열기·닫기 효과 ===== */
+  .overlay .modal { transform-origin:var(--ox, 50%) var(--oy, 40%); animation:popIn .42s cubic-bezier(.16,1,.3,1) both; }
+  @keyframes popIn { from { opacity:0; transform:translateY(18px) scale(.9); } to { opacity:1; transform:none; } }
+  .overlay.closing { display:flex; pointer-events:none; animation:fadeOut .24s ease both; }
+  .overlay.closing .modal { animation:popOut .24s cubic-bezier(.4,0,.8,.4) both; }
+  @keyframes fadeOut { from { opacity:1; } to { opacity:0; } }
+  @keyframes popOut { from { opacity:1; transform:none; } to { opacity:0; transform:translateY(12px) scale(.94); } }
+  .lightbox.active { animation:lbIn .3s cubic-bezier(.16,1,.3,1) both; }
+  @keyframes lbIn { from { opacity:0; transform:scale(1.04); } to { opacity:1; transform:none; } }
+  .lightbox.closing { display:flex; pointer-events:none; animation:fadeOut .2s ease both; }
+  /* 카드 등장 효과가 transform 을 쥐고 있어서, 눌림은 따로 노는 scale 속성으로 준다 */
+  .card, .btn, .more-item, .page-btn, .page-nums button, .gal-all, .pa-cell, .gal-arrow, .post-like, .tabbar button, .sort-toggle { transition:scale .22s cubic-bezier(.2,1.4,.4,1), transform .22s cubic-bezier(.2,.7,.2,1), box-shadow .22s, background .18s, border-color .18s; -webkit-tap-highlight-color:transparent; }
+  .card:active { scale:.98; }
+  .btn:active, .more-item:active, .page-btn:active:not(:disabled), .page-nums button:active, .gal-all:active, .pa-cell:active, .gal-arrow:active, .tabbar button:active, .sort-toggle:active { scale:.94; }
+  .tap-glow { position:fixed; width:120px; height:120px; margin:-60px 0 0 -60px; border-radius:50%; pointer-events:none; z-index:4000; background:radial-gradient(circle, rgba(255,255,255,.55) 0%, rgba(240,160,195,.32) 32%, rgba(184,138,208,.14) 55%, transparent 70%); animation:tapGlow .55s cubic-bezier(.16,1,.3,1) both; }
+  .tap-glow::after { content:""; position:absolute; inset:34px; border-radius:50%; border:1.5px solid rgba(232,138,180,.65); }
+  @keyframes tapGlow { from { opacity:1; transform:scale(.15); } to { opacity:0; transform:scale(1.15); } }
+  .heart-fly { position:fixed; pointer-events:none; z-index:4000; color:#e0567f; width:16px; height:16px; margin:-8px 0 0 -8px; }
+  .heart-fly svg { width:100%; height:100%; display:block; }
   .page-info { font-size:13.5px; color:var(--text-dim); font-family:var(--sans); font-weight:700; min-width:46px; text-align:center; }
   .card .cmt-count { font-size: 11.5px; color: var(--text-dim); }
   .stack.duo .card { box-shadow: 0 0 0 2px rgba(232,138,180,.55), 0 0 22px rgba(232,138,180,.4), 0 12px 36px rgba(232,138,180,.3); animation: duoGlow 2.6s ease-in-out infinite; }
@@ -1151,7 +1189,7 @@
 
 <div class="overlay" id="addOverlay">
   <div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v122</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
+    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v123</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
     <div class="modal-body">
       <div class="field">
         <div class="photo-drop" id="photoDrop">📷 사진 더하기 (여러 장 가능, 선택)</div>
@@ -1248,6 +1286,7 @@
       <div class="detail-gallery" id="detailGallery"></div>
       <button class="gal-arrow prev hide" id="galPrev" type="button" aria-label="이전">‹</button>
       <button class="gal-arrow next hide" id="galNext" type="button" aria-label="다음">›</button>
+      <button class="gal-all hide" id="galAll" type="button" aria-label="사진 전체 펼쳐보기"></button>
     </div>
     <div class="gallery-dots hide" id="galleryDots"></div>
     <div class="modal-head"><h2 id="detailTitle"></h2><button class="x" id="detailClose" aria-label="닫기">×</button></div>
@@ -1269,6 +1308,14 @@
         </div>
       </div>
     </div>
+  </div>
+</div>
+
+<!-- ============ 사진 펼쳐보기 ============ -->
+<div class="overlay" id="photoAllOverlay">
+  <div class="modal modal-lg" role="dialog" aria-modal="true">
+    <div class="modal-head"><h2 id="photoAllTitle">사진</h2><button class="x" id="photoAllClose" aria-label="닫기">×</button></div>
+    <div class="modal-body"><div class="pa-grid" id="photoAllGrid"></div></div>
   </div>
 </div>
 
@@ -2087,7 +2134,7 @@ function renderList() {
     $("pager").style.display = "none"; return;
   }
   if (!list.length) { area.innerHTML = '<div class="empty"><h2>' + (showFavOnly ? "즐겨찾기한 추억이 없어요" : "찾는 추억이 없어요") + '</h2><p>' + (showFavOnly ? "추억의 별을 눌러 즐겨찾기 해보세요." : "다른 말로 찾아볼까요?") + '</p></div>'; $("pager").style.display = "none"; return; }
-  var PER = 10;
+  var PER = 10, pageLabels = [];
   var grouping = !q && !showFavOnly && !fAuthor && !fFrom && !fTo;
   var grid = document.createElement("div"); grid.className = "grid";
   var pages = 1;
@@ -2095,6 +2142,7 @@ function renderList() {
     pages = Math.ceil(list.length / PER) || 1;
     if (currentPage >= pages) currentPage = pages - 1;
     if (currentPage < 0) currentPage = 0;
+    for (var pn = 0; pn < pages; pn++) { var sl = list.slice(pn * PER, pn * PER + PER); pageLabels.push(sortMode === "pop" || !sl.length ? "" : pageSpan(sl[0].date, sl[sl.length - 1].date)); }
     var pageList = list.slice(currentPage * PER, currentPage * PER + PER);
     pageList.forEach(function (m, i) { grid.appendChild(makeCardEl(m, i)); });
   } else {
@@ -2110,6 +2158,7 @@ function renderList() {
     pages = pagesArr.length || 1;
     if (currentPage >= pages) currentPage = pages - 1;
     if (currentPage < 0) currentPage = 0;
+    pageLabels = pagesArr.map(function (a) { return sortMode === "pop" ? "" : pageSpan(a[0], a[a.length - 1]); });
     var pageDates = pagesArr[currentPage] || [];
     var gi = 0;
     pageDates.forEach(function (date) {
@@ -2145,9 +2194,18 @@ function renderList() {
     });
   }
   area.innerHTML = ""; area.appendChild(grid);
-  renderPager(pages);
+  renderPager(pages, pageLabels);
 }
-function renderPager(pages) {
+/* 페이지 목록에 붙는 날짜: "11.20 ~ 12.3" — 언제쯤 글인지 보고 바로 고를 수 있게 */
+function pageSpan(a, b) {
+  function f(d, y) { var p = (d || "").split("-"); return p.length === 3 ? (y ? p[0].slice(2) + "." : "") + Number(p[1]) + "." + Number(p[2]) : ""; }
+  if (!a) return "";
+  if (!b || a === b) return f(a, true);
+  var lo = a < b ? a : b, hi = a < b ? b : a;
+  return f(lo, true) + " ~ " + f(hi, lo.slice(0, 4) !== hi.slice(0, 4));
+}
+function goPage(n) { if (n === currentPage) return; currentPage = n; renderList(); scrollListTop(); }
+function renderPager(pages, labels) {
   var p = $("pager");
   if (!p) return;
   if (pages <= 1) { p.innerHTML = ""; p.style.display = "none"; return; }
@@ -2155,11 +2213,35 @@ function renderPager(pages) {
   var prev = document.createElement("button"); prev.className = "page-btn"; prev.type = "button"; prev.textContent = "‹ 이전";
   prev.disabled = currentPage === 0;
   prev.onclick = function () { if (currentPage > 0) { currentPage--; renderList(); scrollListTop(); } };
-  var info = document.createElement("span"); info.className = "page-info"; info.textContent = (currentPage + 1) + " / " + pages;
+  var info = document.createElement("span"); info.className = "page-jump";
+  var sel = document.createElement("select"); sel.setAttribute("aria-label", "원하는 페이지로 바로 가기");
+  for (var i = 0; i < pages; i++) {
+    var op = document.createElement("option"); op.value = i;
+    op.textContent = i === currentPage ? (i + 1) + " / " + pages : (i + 1) + "쪽" + (labels && labels[i] ? "  ·  " + labels[i] : "");
+    sel.appendChild(op);
+  }
+  sel.value = currentPage;
+  sel.onchange = function () { goPage(parseInt(sel.value, 10) || 0); };
+  info.appendChild(sel);
   var next = document.createElement("button"); next.className = "page-btn"; next.type = "button"; next.textContent = "다음 ›";
   next.disabled = currentPage >= pages - 1;
   next.onclick = function () { if (currentPage < pages - 1) { currentPage++; renderList(); scrollListTop(); } };
   p.appendChild(prev); p.appendChild(info); p.appendChild(next);
+  if (pages > 2) {
+    var nums = document.createElement("div"); nums.className = "page-nums";
+    var show = [0, currentPage - 1, currentPage, currentPage + 1, pages - 1], before = -1;
+    if (currentPage === 0) show.push(2);
+    if (currentPage === pages - 1) show.push(pages - 3);
+    show.filter(function (n, k) { return n >= 0 && n < pages && show.indexOf(n) === k; }).sort(function (a, b) { return a - b; }).forEach(function (n) {
+      if (before >= 0 && n - before > 1) { var gap = document.createElement("span"); gap.textContent = "…"; nums.appendChild(gap); }
+      before = n;
+      var nb = document.createElement("button"); nb.type = "button"; nb.textContent = n + 1; nb.setAttribute("aria-label", (n + 1) + "쪽");
+      if (n === currentPage) { nb.className = "on"; nb.setAttribute("aria-current", "page"); }
+      nb.onclick = function () { goPage(n); };
+      nums.appendChild(nb);
+    });
+    p.appendChild(nums);
+  }
 }
 function scrollListTop() { var el = $("filterBar"); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" }); }
 
@@ -2633,6 +2715,33 @@ async function saveMemory() {
   }
 }
 
+/* ---------- 사진 펼쳐보기: 글 하나의 사진을 바둑판으로 ---------- */
+var detailPhotos = null;
+function fillPhotoCell(i, src) {
+  if (!$("photoAllOverlay").classList.contains("active")) return;
+  var cell = $("photoAllGrid").children[i];
+  if (!cell || cell._src === src) return;
+  cell._src = src; cell.classList.remove("wait");
+  var old = cell.querySelector("img"); if (old) old.remove();
+  var im = document.createElement("img"); im.alt = ""; im.decoding = "async"; im.src = src;
+  cell.insertBefore(im, cell.firstChild);
+}
+function openPhotoAll() {
+  var d = detailPhotos; if (!d || !detailCurrent) return;
+  var grid = $("photoAllGrid"); grid.innerHTML = "";
+  $("photoAllTitle").textContent = "사진 " + d.cnt + "장";
+  for (var i = 0; i < d.cnt; i++) (function (i) {
+    var c = document.createElement("button"); c.type = "button"; c.className = "pa-cell wait"; c.setAttribute("aria-label", (i + 1) + "번째 사진 크게 보기");
+    var n = document.createElement("span"); n.className = "n"; n.textContent = i + 1; c.appendChild(n);
+    c.onclick = function () { if (d.loaded[i]) d.imgEls[i].__lbOpen(); else toast("아직 받는 중이에요. 잠시만요"); };
+    grid.appendChild(c);
+  })(i);
+  $("photoAllOverlay").classList.add("active");
+  $("photoAllOverlay").scrollTop = 0;
+  d.loaded.forEach(function (src, i) { if (src) fillPhotoCell(i, src); });
+}
+function closePhotoAll() { $("photoAllOverlay").classList.remove("active"); }
+
 /* ---------- detail ---------- */
 var detailCurrent = null; var commentAuthor = null; var replyingTo = null; var editingComment = null;
 function buildDots(el, dotsEl, n) {
@@ -2693,6 +2802,7 @@ function lbShow(i) {
   if (!lbList.length) return;
   lbIdx = Math.max(0, Math.min(lbList.length - 1, i));
   $("lightboxImg").src = lbList[lbIdx];
+  if ($("lightboxImg").animate && !calmMotion()) $("lightboxImg").animate([{ opacity: .25 }, { opacity: 1 }], { duration: 260, easing: "ease-out" });
   var fp = lbPids[lbIdx], at = lbIdx, owner = lbList;
   if (fp) fetchFull(fp).then(function (d) {      /* 우선 사본을 보여주고, 원본이 오면 그 자리에서 선명하게 */
     if (!d || lbList !== owner || owner[at] === d) return;
@@ -2835,9 +2945,13 @@ function openDetail(m) {
     var multi0 = cnt > 1;
     $("galPrev").classList.toggle("hide", !multi0);
     $("galNext").classList.toggle("hide", !multi0);
+    detailPhotos = { cnt: cnt, loaded: loaded, imgEls: imgEls };
+    $("galAll").classList.toggle("hide", cnt < 2);
+    $("galAll").innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.6"/></svg>펼쳐보기 ' + cnt;
     loadPhotosNear(m, gal, function (i, src) {
       loaded[i] = src;
       if (imgEls[i]) { imgEls[i].src = src; imgEls[i].classList.remove("ph-load"); }
+      fillPhotoCell(i, src);
       return true;
     });
   } else { wrap.style.display = "none"; gal.innerHTML = ""; }
@@ -2858,7 +2972,7 @@ function openDetail(m) {
   renderParaComments(m);
   renderPostLike(m);
 }
-function closeDetail() { $("detailOverlay").classList.remove("active"); document.body.style.overflow = ""; $("globalClose").classList.remove("on"); editingParaCid = null; detailCurrent = null; renderList(); }
+function closeDetail() { closePhotoAll(); detailPhotos = null; $("detailOverlay").classList.remove("active"); document.body.style.overflow = ""; $("globalClose").classList.remove("on"); editingParaCid = null; detailCurrent = null; renderList(); }
 
 /* ---------- 글 좋아요 (한 사람당 하트 하나) ---------- */
 function postLikesOf(m) { return Array.isArray(m && m.likes) ? m.likes : []; }
@@ -2881,6 +2995,7 @@ async function togglePostLike() {
   var i = -1; for (var k = 0; k < arr.length; k++) if (arr[k].a === my) { i = k; break; }
   var was = i > -1 ? arr[i] : null, now = { a: my, at: Date.now() };
   if (was) arr.splice(i, 1); else arr.push(now);
+  if (!was) heartBurst($("postLikeBtn"));
   detailCurrent.likes = arr; renderPostLike(detailCurrent);   // 누르자마자 바로 보이게
   try { await updateDoc(doc(db, MEM_COL, detailCurrent.id), { likes: was ? arrayRemove(was) : arrayUnion(now) }); }
   catch (err) { toast("좋아요를 남기지 못했어요."); }
@@ -3063,6 +3178,7 @@ function renderCalDayList(ds) {
 /* ---------- 창 닫기 · 뒤로가기 ---------- */
 /* 열려 있는 창을 위에서부터 */
 var OVERLAY_ORDER = [
+  ["photoAllOverlay", function () { closePhotoAll(); }],
   ["reviewFormOverlay", function () { closeReviewForm(); }],
   ["addOverlay", function () { closeAdd(); }],
   ["detailOverlay", function () { closeDetail(); }],
@@ -3100,6 +3216,56 @@ function setupFloatCloseButtons() {
     var sc = ov.querySelector(".modal-body");
     if (sc) sc.addEventListener("scroll", updateFloatClose, { passive: true });
   });
+}
+/* ===== 고급스러운 움직임 =====
+   열기: 누른 자리에서 창이 피어오른다 / 닫기: 뚝 사라지지 않고 가라앉는다 / 누르기: 은은한 빛 */
+var lastTap = null;
+function calmMotion() { return !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches); }
+function setupEffects() {
+  if (calmMotion()) return;
+  document.addEventListener("click", function (e) {
+    if (!e.clientX && !e.clientY) return;
+    lastTap = { x: e.clientX, y: e.clientY, t: Date.now() };
+    var el = e.target && e.target.closest ? e.target.closest("button, .card, .bucket-check, .cal-cell, .notif-item") : null;
+    if (!el || el.disabled || el.closest(".rich-toolbar, .keypad, .lightbox")) return;
+    var g = document.createElement("div"); g.className = "tap-glow";
+    g.style.left = e.clientX + "px"; g.style.top = e.clientY + "px";
+    document.body.appendChild(g);
+    setTimeout(function () { g.remove(); }, 560);
+  }, true);
+  var mo = new MutationObserver(function (recs) {
+    recs.forEach(function (r) {
+      var el = r.target, was = /(^|\s)active(\s|$)/.test(r.oldValue || ""), now = el.classList.contains("active");
+      if (was === now) return;
+      if (now) {
+        el.classList.remove("closing"); clearTimeout(el._closeT);
+        var md = el.querySelector(".modal");
+        if (md && lastTap && Date.now() - lastTap.t < 500) {
+          md.style.setProperty("--ox", (lastTap.x - md.offsetLeft) + "px");
+          md.style.setProperty("--oy", (lastTap.y - md.offsetTop + el.scrollTop) + "px");
+        }
+      } else {
+        el.classList.add("closing"); clearTimeout(el._closeT);
+        el._closeT = setTimeout(function () { el.classList.remove("closing"); }, el.id === "lightbox" ? 190 : 230);
+      }
+    });
+  });
+  document.querySelectorAll(".overlay, #lightbox").forEach(function (el) { mo.observe(el, { attributes: true, attributeOldValue: true, attributeFilter: ["class"] }); });
+}
+/* 좋아요를 누르면 하트가 톡 터진다 */
+function heartBurst(btn) {
+  if (calmMotion() || !btn.animate) return;
+  var r = btn.getBoundingClientRect(), cx = r.left + 25, cy = r.top + r.height / 2;
+  for (var i = 0; i < 9; i++) {
+    var h = document.createElement("div"); h.className = "heart-fly"; h.innerHTML = HEART_SVG(true);
+    h.style.left = cx + "px"; h.style.top = cy + "px"; document.body.appendChild(h);
+    var a = -Math.PI / 2 + (i - 4) * 0.36, far = 46 + (i % 3) * 18, sz = 0.6 + (i % 3) * 0.3;
+    h.animate([{ transform: "scale(.2)", opacity: 1 },
+      { transform: "translate(" + Math.cos(a) * far + "px," + Math.sin(a) * far + "px) scale(" + sz + ")", opacity: 1, offset: .55 },
+      { transform: "translate(" + Math.cos(a) * far * 1.15 + "px," + (Math.sin(a) * far - 16) + "px) scale(" + sz * .7 + ")", opacity: 0 }],
+      { duration: 850 + i * 25, easing: "cubic-bezier(.16,1,.3,1)", fill: "both" });
+    (function (h) { setTimeout(function () { h.remove(); }, 1150); })(h);
+  }
 }
 function openOverlayCount() {
   var n = document.querySelectorAll(".overlay.active").length;
@@ -5258,6 +5424,10 @@ function init() {
   $("detailClose").onclick = closeDetail;
   setupFloatCloseButtons();
   setupBackButton();
+  setupEffects();
+  $("galAll").onclick = function (e) { e.stopPropagation(); openPhotoAll(); };
+  $("photoAllClose").onclick = closePhotoAll;
+  $("photoAllOverlay").addEventListener("click", function (e) { if (e.target === this) closePhotoAll(); });
   $("detailDel").onclick = deleteCurrent;
   $("postLikeBtn").onclick = togglePostLike;
   $("detailEdit").onclick = editCurrent;
@@ -5341,7 +5511,7 @@ function init() {
       if (e.key === "0") { e.preventDefault(); lbSetZoom(1); return; }
       return;
     }
-    if (e.key === "Escape") { closeAdd(); closeDetail(); }
+    if (e.key === "Escape") { if ($("photoAllOverlay").classList.contains("active")) { closePhotoAll(); return; } closeAdd(); closeDetail(); }
   });
   boot();
 }
