@@ -1098,6 +1098,7 @@
       <button class="more-item" id="importBtn" type="button">⬆️ 가져오기 (복원)</button>
       <input type="file" id="importInput" accept="application/json,.json" style="display:none" />
       <button class="more-item" id="lockNowBtn" type="button">🔒 화면 잠그기</button>
+      <div id="photoStat" style="text-align:center;font-size:11px;color:var(--text-dim);margin-top:8px"></div>
     </div>
   </div>
 </div>
@@ -1150,7 +1151,7 @@
 
 <div class="overlay" id="addOverlay">
   <div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v120</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
+    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v121</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
     <div class="modal-body">
       <div class="field">
         <div class="photo-drop" id="photoDrop">📷 사진 더하기 (여러 장 가능, 선택)</div>
@@ -1716,8 +1717,7 @@ function subscribeMemories() {
     if (detailCurrent) {
       var fresh = memories.filter(function (m) { return m.id === detailCurrent.id; })[0];
       if (fresh) {
-        var prevD = detailCurrent;
-        var bodySame = (fresh.content || "") === (prevD.content || "") && JSON.stringify(fresh.comments || []) === JSON.stringify(prevD.comments || []);
+        var bodySame = $("detailContent")._sig === bodySig(fresh);
         detailCurrent = fresh;
         renderComments(fresh);
         renderPostLike(fresh);
@@ -1784,7 +1784,7 @@ async function loadPhotos(m) {
     /* 한 장씩 기다리지 않고 전부 동시에 요청 */
     var p = Promise.all(m.photoIds.map(function (pid) {
       if (_photoDocCache[pid]) return _photoDocCache[pid];
-      return getDoc(doc(db, PHOTO_COL, pid)).then(function (s) {
+      return getPhotoDoc(doc(db, PHOTO_COL, pid)).then(function (s) {
         if (!s.exists()) return null;
         var dd = s.data();
         var val = (dd && dd.data) ? dd.data : null;
@@ -1801,11 +1801,11 @@ async function loadPhotos(m) {
   return photosOf(m);
 }
 /* 상세 화면용: 사진을 한꺼번에 30장씩 요청하면 첫 장도 늦게 뜬다.
-   지금 보고 있는 사진과 가까운 것부터 3장씩 차례로 받는다. 넘기면 그 근처를 먼저 받는다. */
+   지금 보고 있는 사진과 가까운 것부터 6장씩 차례로 받는다. 넘기면 그 근처를 먼저 받는다. */
 function loadPhotosNear(m, gal, cb) {
   var ids = m.photoIds || [];
   if (!ids.length) { photosOf(m).forEach(function (src, i) { cb(i, src); }); return; }
-  var state = new Array(ids.length), active = 0, LANES = 3;   // state: undefined 대기, 1 받는 중, 2 끝
+  var state = new Array(ids.length), active = 0, LANES = 6;   // state: undefined 대기, 1 받는 중, 2 끝
   function curIdx() { var w = gal.clientWidth || 1; return Math.max(0, Math.min(ids.length - 1, Math.round(gal.scrollLeft / w))); }
   function pickNext() {
     var c = curIdx(), best = -1, bd = 1e9;
@@ -1841,7 +1841,7 @@ function loadPhotosEach(m, cb) {
   if (m.photoIds && m.photoIds.length) {
     m.photoIds.forEach(function (pid, i) {
       if (_photoDocCache[pid]) { cb(i, _photoDocCache[pid]); return; }
-      getDoc(doc(db, PHOTO_COL, pid)).then(function (s) {
+      getPhotoDoc(doc(db, PHOTO_COL, pid)).then(function (s) {
         if (!s.exists()) return;
         var dd = s.data();
         if (dd && dd.data) { _photoDocCache[pid] = dd.data; cb(i, dd.data); }
@@ -1852,6 +1852,57 @@ function loadPhotosEach(m, cb) {
   var ps = photosOf(m);
   ps.forEach(function (src, i) { cb(i, src); });
   return ps.length;
+}
+/* ===== 사진 한 장 받기 =====
+   getDoc 은 폰에서 응답이 30초 넘게 멈추는 일이 있었다(글 목록·접속 표시와 한 줄로 서서 기다린다).
+   그래서 사진은 서버 주소로 직접 받고, 그게 안 될 때만 getDoc 을 쓴다. 로그인 정보를 함께 보내므로 보안 규칙은 똑같이 적용된다.
+   작은 사본(mids)은 기기에도 저장해 두 번째부터는 인터넷 없이 바로 뜬다. */
+var PHOTO_STORE = "seoro-photos-v1", photoStat = null;
+function photoSnap(v) { return { exists: function () { return v != null; }, data: function () { return v == null ? undefined : { data: v }; } }; }
+function storeKey(path) { return new URL("./__photo/" + path, location.href).href; }
+async function readStored(path) {
+  if (!window.caches) return null;
+  try {
+    return await withTimeout((async function () {
+      var c = await caches.open(PHOTO_STORE), r = await c.match(storeKey(path));
+      return r ? await r.text() : null;
+    })(), 1500, "저장소");
+  } catch (e) { return null; }
+}
+function writeStored(path, v) {
+  if (!window.caches) return;
+  caches.open(PHOTO_STORE).then(function (c) { return c.put(storeKey(path), new Response(v)); }).catch(function () {});
+}
+function dropStored(path) { if (window.caches) caches.open(PHOTO_STORE).then(function (c) { return c.delete(storeKey(path)); }).catch(function () {}); }
+async function fetchDirect(path) {
+  var token = await auth.currentUser.getIdToken();
+  var ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 45000);
+  try {
+    var r = await fetch("https://firestore.googleapis.com/v1/projects/" + firebaseConfig.projectId + "/databases/(default)/documents/" + path + "?mask.fieldPaths=data",
+      { headers: { Authorization: "Bearer " + token }, signal: ctl.signal });
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    var j = await r.json();
+    return (j.fields && j.fields.data && j.fields.data.stringValue) || null;
+  } finally { clearTimeout(t); }
+}
+async function getPhotoDoc(ref) {
+  var path = ref.path, small = path.indexOf("mids/") === 0, t0 = Date.now();
+  function done(v, how) { photoStat = { ms: Date.now() - t0, how: how }; return photoSnap(v); }
+  if (small) { var kept = await readStored(path); if (kept) return done(kept, "기기 저장"); }
+  var res = await new Promise(function (resolve, reject) {
+    var over = false, bad = 0, backupOn = false, why = "";
+    function win(v, how) { if (!over) { over = true; resolve({ v: v, how: how }); } }
+    function backup() {                      /* 직접 받기가 실패하거나 너무 늦을 때만 */
+      if (backupOn || over) return; backupOn = true;
+      getDoc(ref).then(function (sn) { win(sn.exists() ? (sn.data().data || null) : null, "예비 방식" + (why ? " " + why : "")); }, lose);
+    }
+    function lose(e) { if (++bad >= 2 && !over) { over = true; reject(e); } }
+    fetchDirect(path).then(function (v) { win(v, "직접"); }, function (e) { why = String(e && e.message || e).slice(0, 40); lose(e); backup(); });
+    setTimeout(backup, small ? 8000 : 20000);
+  });
+  if (small && res.v) writeStored(path, res.v);
+  return done(res.v, res.how);
 }
 /* ===== 화면용 작은 사본 =====
    원본 사진은 장당 수백 KB라 폰에서 글을 열면 오래 걸린다. 같은 id 로 작은 사본을 mids 에 두고
@@ -1880,7 +1931,7 @@ function backfillMid(memId, pid, b64) {
 }
 function fetchFull(pid) {
   if (_photoDocCache[pid]) return Promise.resolve(_photoDocCache[pid]);
-  return getDoc(doc(db, PHOTO_COL, pid)).then(function (snap) {
+  return getPhotoDoc(doc(db, PHOTO_COL, pid)).then(function (snap) {
     var dd = snap.exists() ? snap.data() : null;
     if (dd && dd.data) { _photoDocCache[pid] = dd.data; return dd.data; }
     return null;
@@ -1916,7 +1967,7 @@ async function runMidAll() {
         try {
           var b64 = _photoDocCache[pid];
           if (!b64) {
-            var snap = await withTimeout(getDoc(doc(db, PHOTO_COL, pid)), 40000, "사진");
+            var snap = await withTimeout(getPhotoDoc(doc(db, PHOTO_COL, pid)), 40000, "사진");
             b64 = snap.exists() ? (snap.data().data || null) : null;
           }
           if (wantsMid(b64)) {
@@ -1953,7 +2004,7 @@ function fetchForView0(m, pid) {
   if (_photoDocCache[pid]) { backfillMid(m.id, pid, _photoDocCache[pid]); return Promise.resolve(_photoDocCache[pid]); }
   function full() { return fetchFull(pid).then(function (d) { if (d) backfillMid(m.id, pid, d); return d; }); }
   if (!(m.midIds && m.midIds.indexOf(pid) >= 0)) return full();
-  return getDoc(doc(db, MID_COL, pid)).then(function (snap) {
+  return getPhotoDoc(doc(db, MID_COL, pid)).then(function (snap) {
     var dd = snap.exists() ? snap.data() : null;
     if (dd && dd.data) { _midCache[pid] = dd.data; return dd.data; }
     return full();
@@ -2543,7 +2594,7 @@ async function saveMemory() {
       else if (cph.d) cover = await makeThumb(cph.d);
       else if (cph.id) {
         if (_photoDocCache[cph.id]) cover = await makeThumb(_photoDocCache[cph.id]);
-        else { try { var cs = await getDoc(doc(db, PHOTO_COL, cph.id)); if (cs.exists() && cs.data().data) cover = await makeThumb(cs.data().data); } catch (ce) {} }
+        else { try { var cs = await getPhotoDoc(doc(db, PHOTO_COL, cph.id)); if (cs.exists() && cs.data().data) cover = await makeThumb(cs.data().data); } catch (ce) {} }
       }
       if (!cover) cover = draftOrigCover || null;
     }
@@ -2555,6 +2606,7 @@ async function saveMemory() {
         var gone = old.photoIds.filter(function (pid) { return photoIds.indexOf(pid) < 0; });
         await Promise.all(gone.map(function (pid) {       /* 빠진 사진만 정리 */
           delete _photoDocCache[pid]; delete _midCache[pid];
+          dropStored(MID_COL + "/" + pid);
           deleteDoc(doc(db, MID_COL, pid)).catch(function () {});
           return deleteDoc(doc(db, PHOTO_COL, pid)).catch(function () {});
         }));
@@ -3092,7 +3144,9 @@ function setTab(name) {
     var el = $("tab" + n); if (el) el.classList.toggle("active", n.toLowerCase() === name);
   });
 }
-function openMore() { $("moreOverlay").classList.add("active"); document.body.style.overflow = "hidden"; }
+function openMore() {
+  $("photoStat").textContent = $("verTag").textContent + (photoStat ? " · 최근 사진 " + (photoStat.ms / 1000).toFixed(1) + "초 (" + photoStat.how + ")" : "");
+  $("moreOverlay").classList.add("active"); document.body.style.overflow = "hidden"; }
 function closeMore() { $("moreOverlay").classList.remove("active"); document.body.style.overflow = ""; setTab("home"); }
 
 /* ---------- bucket list ---------- */
@@ -3354,7 +3408,7 @@ function buildBucketNote(it) {
       cell.appendChild(im); cell.appendChild(rm); grid.appendChild(cell);
       function put(src) { loaded[i] = src; im.src = src; cell.classList.remove("ph-load"); }
       if (_photoDocCache[pid]) put(_photoDocCache[pid]);
-      else getDoc(doc(db, PHOTO_COL, pid)).then(function (sn) {
+      else getPhotoDoc(doc(db, PHOTO_COL, pid)).then(function (sn) {
         if (!sn.exists()) return;
         var dd = sn.data();
         if (dd && dd.data) { _photoDocCache[pid] = dd.data; put(dd.data); }
@@ -3633,7 +3687,7 @@ function buildReviewBody(r) {
     big.src = r.poster || "";
     if (r.posterId) {
       if (_photoDocCache[r.posterId]) big.src = _photoDocCache[r.posterId];
-      else getDoc(doc(db, PHOTO_COL, r.posterId)).then(function (sn) {
+      else getPhotoDoc(doc(db, PHOTO_COL, r.posterId)).then(function (sn) {
         if (!sn.exists()) return;
         var dd = sn.data();
         if (dd && dd.data) { _photoDocCache[r.posterId] = dd.data; big.src = dd.data; }
@@ -3785,7 +3839,7 @@ function openReviewForm(r) {
     $("rvNotes").value = r.notes || "";
     rvDraftPoster = null; rvDraftPosterId = r.posterId || null; rvDraftPosterThumb = r.poster || null;
     if (rvDraftPosterId && !_photoDocCache[rvDraftPosterId]) {
-      getDoc(doc(db, PHOTO_COL, rvDraftPosterId)).then(function (sn) {
+      getPhotoDoc(doc(db, PHOTO_COL, rvDraftPosterId)).then(function (sn) {
         if (!sn.exists()) return;
         var dd = sn.data();
         if (dd && dd.data) { _photoDocCache[rvDraftPosterId] = dd.data; renderPosterPv(); }
@@ -4338,7 +4392,7 @@ async function deleteCurrent() {
   try {
     var m = detailCurrent;
     if (m.photoIds && m.photoIds.length) {
-      for (var i = 0; i < m.photoIds.length; i++) { deleteDoc(doc(db, MID_COL, m.photoIds[i])).catch(function () {}); try { await deleteDoc(doc(db, PHOTO_COL, m.photoIds[i])); } catch (e) {} }
+      for (var i = 0; i < m.photoIds.length; i++) { dropStored(MID_COL + "/" + m.photoIds[i]); deleteDoc(doc(db, MID_COL, m.photoIds[i])).catch(function () {}); try { await deleteDoc(doc(db, PHOTO_COL, m.photoIds[i])); } catch (e) {} }
     }
     await deleteDoc(doc(db, MEM_COL, m.id)); closeDetail(); toast("추억을 지웠어요.");
   }
@@ -4398,9 +4452,11 @@ function paraKey(txt) {
 }
 function paraCommentsOf(m) { return commentsOf(m).filter(function (c) { return !!c.para; }); }
 function docCommentsOf(m) { return commentsOf(m).filter(function (c) { return !c.para; }); }
+function bodySig(m) { return m.id + "|" + (m.content || "") + "|" + JSON.stringify(m.comments || []); }
 function renderParaComments(m) {
   var host = $("detailContent");
   if (!host) return;
+  host._sig = bodySig(m);
   /* 쓴 사람이 빈 줄로 나눈 덩어리를 한 문단으로 본다.
      (예전에는 줄 하나하나를 문단으로 봐서, 엔터만 친 줄마다 말풍선이 붙었다) */
   var container = host;
@@ -4450,7 +4506,7 @@ function renderParaComments(m) {
   var placed = all.map(function (c) {
     var g = groupOfKey(c.para);
     if (g < 0 && typeof c.pIdx === "number") g = c.pg ? (c.pIdx < groups.length ? c.pIdx : -1) : groupOfLine(c.pIdx);
-    return g;
+    return g < 0 ? groups.length - 1 : g;   /* 짝을 못 찾아도 숨기지 않고 맨 끝 문단에 보여준다 */
   });
   function commentsFor(i) {
     return all.filter(function (c, ci) { return placed[ci] === i; }).sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
@@ -4480,6 +4536,7 @@ function renderParaComments(m) {
 
     var panel = document.createElement("div");
     panel.className = "para-panel";
+    panel._list = list;
     wrap.appendChild(panel);
 
     btn.onclick = function () {
@@ -4491,10 +4548,8 @@ function renderParaComments(m) {
 }
 function buildParaPanel(panel, m, key, idx) {
   panel.innerHTML = "";
-  var all = paraCommentsOf(m).filter(function (c) {
-    if (c.para === key) return true;
-    return (typeof c.pIdx === "number") && c.pIdx === idx && !c.para;
-  }).sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
+  /* 버튼에 적힌 개수와 펼친 내용이 어긋나지 않게, 개수를 셀 때 쓴 바로 그 목록을 보여준다 */
+  var all = panel._list || [];
 
   if (!all.length) {
     var em = document.createElement("div"); em.className = "pc-empty";
@@ -4567,6 +4622,7 @@ function buildParaPanel(panel, m, key, idx) {
     var t = (ta.value || "").trim();
     if (!t) return;
     sd.disabled = true;
+    ta.blur();                               /* 입력 중이면 화면을 새로 그리지 않으므로, 보낸 댓글이 바로 보이게 */
     sendParaComment(key, idx, t).then(function () { ta.value = ""; autoGrow(ta); }).catch(function () {}).then(function () { sd.disabled = false; });
   }
   sd.onclick = send;
