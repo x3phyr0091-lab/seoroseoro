@@ -1143,7 +1143,7 @@
 
 <div class="overlay" id="addOverlay">
   <div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v117</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
+    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v118</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
     <div class="modal-body">
       <div class="field">
         <div class="photo-drop" id="photoDrop">📷 사진 더하기 (여러 장 가능, 선택)</div>
@@ -1806,12 +1806,10 @@ function loadPhotosNear(m, gal, cb) {
       var i = pickNext(); if (i < 0) return;
       state[i] = 1;
       var pid = ids[i];
-      if (_photoDocCache[pid]) { state[i] = 2; if (cb(i, _photoDocCache[pid]) === false) return; continue; }
       active++;
       (function (i, pid) {
-        getDoc(doc(db, PHOTO_COL, pid)).then(function (snap) {
-          var dd = snap.exists() ? snap.data() : null;
-          if (dd && dd.data) { _photoDocCache[pid] = dd.data; return cb(i, dd.data); }
+        fetchForView(m, pid).then(function (d) {
+          if (d) return cb(i, d);
         }).catch(function () {}).then(function (keep) {
           state[i] = 2; active--;
           if (keep !== false) pump();
@@ -1840,16 +1838,61 @@ function loadPhotosEach(m, cb) {
   ps.forEach(function (src, i) { cb(i, src); });
   return ps.length;
 }
-function makeThumb(b64) {
+/* ===== 화면용 작은 사본 =====
+   원본 사진은 장당 수백 KB라 폰에서 글을 열면 오래 걸린다. 같은 id 로 작은 사본을 mids 에 두고
+   글 안에서는 사본을, 크게 볼 때만 원본(photos)을 받는다. 어떤 사진에 사본이 있는지는 글의 midIds 에 적는다. */
+var MID_COL = "mids", MID_MIN = 160000, _midCache = {}, _midQueue = Promise.resolve(), _midSeen = {}, _midMark = {}, _midTimer = null;
+function wantsMid(b64) { return !!b64 && !isGifData(b64) && b64.length > MID_MIN; }   /* 움짤·이미 작은 사진은 그대로 */
+function saveMid(pid, b64) {
+  return makeThumb(b64, 960, 0.7).then(function (mid) {
+    if (!mid || mid.length > b64.length * 0.8) return false;
+    return setDoc(doc(db, MID_COL, pid), { data: mid }).then(function () { _midCache[pid] = mid; return true; });
+  }).catch(function () { return false; });
+}
+/* 예전 사진: 원본을 받은 김에 사본을 한 장씩 만들어 둔다 → 다음부터 빠르다 */
+function backfillMid(memId, pid, b64) {
+  if (_midSeen[pid] || !wantsMid(b64)) return;
+  _midSeen[pid] = 1;
+  _midQueue = _midQueue.then(function () { return saveMid(pid, b64); }).then(function (ok) {
+    if (!ok) return;
+    (_midMark[memId] = _midMark[memId] || []).push(pid);
+    clearTimeout(_midTimer);
+    _midTimer = setTimeout(function () {
+      var mk = _midMark; _midMark = {};
+      Object.keys(mk).forEach(function (id) { updateDoc(doc(db, MEM_COL, id), { midIds: arrayUnion.apply(null, mk[id]) }).catch(function () {}); });
+    }, 1500);
+  });
+}
+function fetchFull(pid) {
+  if (_photoDocCache[pid]) return Promise.resolve(_photoDocCache[pid]);
+  return getDoc(doc(db, PHOTO_COL, pid)).then(function (snap) {
+    var dd = snap.exists() ? snap.data() : null;
+    if (dd && dd.data) { _photoDocCache[pid] = dd.data; return dd.data; }
+    return null;
+  });
+}
+/* 글 안에서 보여줄 사진: 사본이 있으면 사본, 없으면 원본 */
+function fetchForView(m, pid) {
+  if (_midCache[pid]) return Promise.resolve(_midCache[pid]);
+  if (_photoDocCache[pid]) { backfillMid(m.id, pid, _photoDocCache[pid]); return Promise.resolve(_photoDocCache[pid]); }
+  function full() { return fetchFull(pid).then(function (d) { if (d) backfillMid(m.id, pid, d); return d; }); }
+  if (!(m.midIds && m.midIds.indexOf(pid) >= 0)) return full();
+  return getDoc(doc(db, MID_COL, pid)).then(function (snap) {
+    var dd = snap.exists() ? snap.data() : null;
+    if (dd && dd.data) { _midCache[pid] = dd.data; return dd.data; }
+    return full();
+  }, full);
+}
+function makeThumb(b64, dim, q) {
   return new Promise(function (resolve) {
     var img = new Image();
     img.onload = function () {
-      var maxDim = 420, w = img.width, h = img.height;
+      var maxDim = dim || 420, w = img.width, h = img.height;
       if (w > h && w > maxDim) { h = Math.round(h * maxDim / w); w = maxDim; }
       else if (h >= w && h > maxDim) { w = Math.round(w * maxDim / h); h = maxDim; }
       var c = document.createElement("canvas"); c.width = w; c.height = h;
       c.getContext("2d").drawImage(img, 0, 0, w, h);
-      resolve(c.toDataURL("image/jpeg", 0.62));
+      resolve(c.toDataURL("image/jpeg", q || 0.62));
     };
     img.onerror = function () { resolve(b64); };
     img.src = b64;
@@ -2404,13 +2447,15 @@ async function saveMemory() {
     // 사진을 각각 별도 문서로 저장 (추억 문서 용량 제한을 피해 장수 제한을 없앰)
     var upDone = 0, upTotal = 0;
     for (var ui = 0; ui < draftPhotos.length; ui++) if (!draftPhotos[ui].id) upTotal++;
+    var newMids = [];
     var photoIds = await Promise.all(draftPhotos.map(function (ph, i) {
       if (ph.id) return Promise.resolve(ph.id);          /* 이미 올라간 사진 → 그대로 재사용 */
       return addDoc(collection(db, PHOTO_COL), { data: ph.d, order: i, createdAt: Date.now() }).then(function (pref) {
         ph.id = pref.id;
         upDone++;
         if (upTotal > 1) $("saveBtn").textContent = "사진 올리는 중… (" + upDone + "/" + upTotal + ")";
-        return pref.id;
+        if (!wantsMid(ph.d)) return pref.id;
+        return saveMid(pref.id, ph.d).then(function (ok) { if (ok) newMids.push(pref.id); return pref.id; });
       });
     }));
     $("saveBtn").textContent = editing ? "수정하는 중…" : "간직하는 중…";
@@ -2427,12 +2472,14 @@ async function saveMemory() {
       if (!cover) cover = draftOrigCover || null;
     }
     var fields = { date: date, endDate: endDate, title: title, content: content, place: place, moods: draftMoods.slice(), author: draftAuthor || settings.name1, cover: cover, coverIdx: ci, photoIds: photoIds, photoCount: draftPhotos.length, photos: [], pw: pw };
+    if (newMids.length) fields.midIds = editing ? arrayUnion.apply(null, newMids) : newMids;
     if (editing) {
       var old = memories.filter(function (x) { return x.id === editing; })[0];
       if (old && old.photoIds && old.photoIds.length) {
         var gone = old.photoIds.filter(function (pid) { return photoIds.indexOf(pid) < 0; });
         await Promise.all(gone.map(function (pid) {       /* 빠진 사진만 정리 */
-          delete _photoDocCache[pid];
+          delete _photoDocCache[pid]; delete _midCache[pid];
+          deleteDoc(doc(db, MID_COL, pid)).catch(function () {});
           return deleteDoc(doc(db, PHOTO_COL, pid)).catch(function () {});
         }));
       }
@@ -2497,6 +2544,7 @@ function galScroll(dir) {
   el.scrollTo({ left: idx * w, behavior: "smooth" });
 }
 /* ===== 라이트박스 (전체화면 + 좌우 넘기기 + 확대) ===== */
+var lbPids = [];   /* 크게 볼 때 원본으로 바꿔 끼울 사진 id */
 var lbList = [], lbIdx = 0, lbScale = 1, lbPanX = 0, lbPanY = 0;
 function lbApplyTransform() {
   var im = $("lightboxImg");
@@ -2512,6 +2560,12 @@ function lbShow(i) {
   if (!lbList.length) return;
   lbIdx = Math.max(0, Math.min(lbList.length - 1, i));
   $("lightboxImg").src = lbList[lbIdx];
+  var fp = lbPids[lbIdx], at = lbIdx, owner = lbList;
+  if (fp) fetchFull(fp).then(function (d) {      /* 우선 사본을 보여주고, 원본이 오면 그 자리에서 선명하게 */
+    if (!d || lbList !== owner || owner[at] === d) return;
+    owner[at] = d;
+    if (lbIdx === at) $("lightboxImg").src = d;
+  }).catch(function () {});
   lbScale = 1; lbPanX = 0; lbPanY = 0; lbApplyTransform();
   var multi = lbList.length > 1;
   $("lbPrev").classList.toggle("hide", !multi || lbIdx === 0);
@@ -2520,8 +2574,9 @@ function lbShow(i) {
   $("lbCount").textContent = (lbIdx + 1) + " / " + lbList.length;
 }
 function lbMove(dir) { if (lbScale > 1.01) return; lbShow(lbIdx + dir); }
-function openLightbox(src, list, idx) {
+function openLightbox(src, list, idx, pids) {
   lbList = (list && list.length) ? list.slice() : [src];
+  lbPids = pids || [];
   var start = (typeof idx === "number") ? idx : lbList.indexOf(src);
   if (start < 0) start = 0;
   $("lightbox").classList.add("active");
@@ -2630,12 +2685,12 @@ function openDetail(m) {
         var im = document.createElement("img"); im.alt = ""; im.className = "ph-load";
         if (i === ciDefault && cover) { im.src = cover; }   /* 대표 사진은 즉시 */
         function openHere() {
-          var list = [], myIdx = 0;
+          var list = [], pids = [], myIdx = 0;
           for (var k = 0; k < loaded.length; k++) {
-            if (loaded[k]) { list.push(loaded[k]); if (k === i) myIdx = list.length - 1; }
+            if (loaded[k]) { list.push(loaded[k]); pids.push((m.photoIds || [])[k] || null); if (k === i) myIdx = list.length - 1; }
           }
           if (!list.length) return;
-          openLightbox(list[myIdx], list, myIdx);
+          openLightbox(list[myIdx], list, myIdx, pids);
         }
         im.__lbOpen = function () { openHere(); };
         im.onclick = function () { if (galDragMoved) { galDragMoved = false; return; } openHere(); };
@@ -4206,7 +4261,7 @@ async function deleteCurrent() {
   try {
     var m = detailCurrent;
     if (m.photoIds && m.photoIds.length) {
-      for (var i = 0; i < m.photoIds.length; i++) { try { await deleteDoc(doc(db, PHOTO_COL, m.photoIds[i])); } catch (e) {} }
+      for (var i = 0; i < m.photoIds.length; i++) { deleteDoc(doc(db, MID_COL, m.photoIds[i])).catch(function () {}); try { await deleteDoc(doc(db, PHOTO_COL, m.photoIds[i])); } catch (e) {} }
     }
     await deleteDoc(doc(db, MEM_COL, m.id)); closeDetail(); toast("추억을 지웠어요.");
   }
