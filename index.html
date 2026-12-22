@@ -120,6 +120,7 @@
   .notif-readall:hover { background:rgba(232,138,180,.26); }
   .date-range-input { display:flex; align-items:center; gap:8px; }
   .date-range-input input { flex:1; min-width:0; }
+  .row2 > .field { min-width:0; }
   .dr-tilde { color:var(--text-dim); flex-shrink:0; font-size:14px; }
   .dr-hint { font-size:11.5px; color:var(--text-dim); margin-top:5px; font-family:var(--sans); }
   .notif-list { display:flex; flex-direction:column; gap:10px; }
@@ -375,7 +376,7 @@
   #addOverlay .modal { display:flex; flex-direction:column; max-height:calc(100vh - 48px); max-height:calc(100dvh - 48px); }
   #addOverlay .modal-head { flex:0 0 auto; }
   #addOverlay .modal-body { flex:1 1 auto; overflow-y:auto; -webkit-overflow-scrolling:touch; }
-  #addOverlay .rich-toolbar { position:sticky; top:0; z-index:40; background:rgba(255,255,255,.55); }
+  #addOverlay .rich-toolbar { position:sticky; top:0; margin-top:14px; z-index:40; background:rgba(255,255,255,.55); }
   /* 툴바 뒤로 본문이 비쳐 보이지 않게 여백까지 덮어줌 */
   #addOverlay .rich-toolbar::before { content:""; position:absolute; left:-22px; right:-22px; top:-19px; bottom:-7px;
     background:#fff8fc; z-index:-1; box-shadow:0 9px 13px -10px rgba(120,90,130,.5); }
@@ -601,6 +602,11 @@
   .bucket-check { flex-shrink:0; width:24px; height:24px; border-radius:50%; border:2px solid var(--card-edge); cursor:pointer; display:flex; align-items:center; justify-content:center; color:#fff; font-size:14px; transition:all .15s; }
   .bucket-item.done .bucket-check { background:var(--gold); border-color:var(--gold); }
   .bucket-text { flex:1; font-size:15px; color:var(--text); word-break:break-word; line-height:1.45; }
+  @media (max-width:560px) {   /* 폰에서는 버튼을 아랫줄로 내려 글자가 넓게 보이게 */
+    .bucket-item:not(.editing) { flex-wrap:wrap; row-gap:4px; }
+    .bucket-item:not(.editing) .bucket-text { flex:1 1 calc(100% - 50px); }
+    .bucket-item:not(.editing) .bucket-text + * { margin-left:auto; }
+  }
   .bucket-item.done .bucket-text { text-decoration:line-through; color:var(--text-dim); }
   .bucket-del { flex-shrink:0; background:none; border:none; cursor:pointer; color:var(--text-dim); font-size:20px; padding:0 4px; opacity:.5; line-height:1; }
   .bucket-del:hover { opacity:1; color:var(--rose); }
@@ -721,7 +727,7 @@
   .photo-thumb img { width:100%; height:100%; object-fit:cover; display:block; }
   .photo-thumb .remove { position:absolute; top:4px; right:4px; width:22px; height:22px; border:none; border-radius:50%;
     background:rgba(0,0,0,.6); color:#fff; cursor:pointer; font-size:14px; line-height:1; display:flex; align-items:center; justify-content:center; }
-  .card .photo-count { position:absolute; top:8px; right:8px; background:rgba(0,0,0,.6); color:#fff; font-size:11px;
+  .card .photo-count { position:absolute; bottom:8px; right:8px; background:rgba(0,0,0,.6); color:#fff; font-size:11px;
     padding:2px 8px; border-radius:20px; }
   .card .photo-wrap { position:relative; }
 
@@ -1143,7 +1149,7 @@
 
 <div class="overlay" id="addOverlay">
   <div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v118</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
+    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v119</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
     <div class="modal-body">
       <div class="field">
         <div class="photo-drop" id="photoDrop">📷 사진 더하기 (여러 장 가능, 선택)</div>
@@ -1488,10 +1494,14 @@ function startData() {
     setTimeout(function () { var el = $("lockPins").querySelector("input"); if (el) el.focus(); }, 300);
   }
   try {
-    onSnapshot(doc(db, SETTINGS_DOC[0], SETTINGS_DOC[1]), function (snap) {
+    onSnapshot(doc(db, SETTINGS_DOC[0], SETTINGS_DOC[1]), { includeMetadataChanges: true }, function (snap) {
       if (!decided) {
+        var has = snap.exists() && snap.data().pin;
+        /* 기기에 저장된 게 없다고 "처음 쓰는 앱"은 아니다. 서버가 정말 비었다고 할 때만 첫 설정 화면을 연다.
+           (인터넷이 느릴 때 설정 화면이 떠서 이름·암호를 덮어쓸 수 있었다) */
+        if (!has && snap.metadata.fromCache) return;
         decided = true;
-        if (snap.exists() && snap.data().pin) goLock(snap.data());
+        if (has) goLock(snap.data());
         else goSetup();
       } else if (snap.exists()) {
         settings = snap.data();
@@ -1509,7 +1519,11 @@ function startData() {
     $("configMsg").innerHTML = "데이터베이스 구독에 실패했어요.<br/>(" + esc(e && e.message ? e.message : e) + ")";
     return;
   }
-  setTimeout(function () { if (!decided) { decided = true; goSetup(); } }, 8000);
+  setTimeout(function () {
+    if (decided) return;
+    $("configTitle").textContent = "연결이 느려요";
+    $("configMsg").innerHTML = '인터넷 연결을 기다리고 있어요. 연결되면 자동으로 들어가져요.<br/><br/><button class="btn btn-gold" type="button" onclick="location.reload()">다시 시도</button>';
+  }, 8000);
 }
 
 /* ---------- setup / lock ---------- */
@@ -1808,12 +1822,12 @@ function loadPhotosNear(m, gal, cb) {
       var pid = ids[i];
       active++;
       (function (i, pid) {
+        var freed = false;
+        function free(keep) { if (freed) return; freed = true; state[i] = 2; active--; if (keep !== false && detailCurrent === m) pump(); }
+        setTimeout(free, 15000);      /* 한 장이 멈춰도 나머지 사진은 계속 받는다 (늦게라도 오면 그때 보여줌) */
         fetchForView(m, pid).then(function (d) {
           if (d) return cb(i, d);
-        }).catch(function () {}).then(function (keep) {
-          state[i] = 2; active--;
-          if (keep !== false) pump();
-        });
+        }).catch(function () {}).then(free);
       })(i, pid);
     }
   }
@@ -2747,9 +2761,10 @@ async function togglePostLike() {
   postLikeBusy = true;
   var my = meName(), arr = postLikesOf(detailCurrent).slice();
   var i = -1; for (var k = 0; k < arr.length; k++) if (arr[k].a === my) { i = k; break; }
-  if (i > -1) arr.splice(i, 1); else arr.push({ a: my, at: Date.now() });
+  var was = i > -1 ? arr[i] : null, now = { a: my, at: Date.now() };
+  if (was) arr.splice(i, 1); else arr.push(now);
   detailCurrent.likes = arr; renderPostLike(detailCurrent);   // 누르자마자 바로 보이게
-  try { await updateDoc(doc(db, MEM_COL, detailCurrent.id), { likes: arr }); }
+  try { await updateDoc(doc(db, MEM_COL, detailCurrent.id), { likes: was ? arrayRemove(was) : arrayUnion(now) }); }
   catch (err) { toast("좋아요를 남기지 못했어요."); }
   postLikeBusy = false;
 }
@@ -3356,7 +3371,7 @@ async function addBucketComment(it, text) {
     author: me || (settings && settings.name1) || "나",
     text: text
   };
-  try { await updateDoc(doc(db, BUCKET_COL, it.id), { comments: bkCommentsOf(it).concat([c]) }); }
+  try { await updateDoc(doc(db, BUCKET_COL, it.id), { comments: arrayUnion(c) }); }
   catch (e) { toast("남기지 못했어요."); throw e; }
 }
 async function delBucketComment(it, cid) {
@@ -3655,7 +3670,7 @@ async function addReviewComment(r, text) {
     author: me || (settings && settings.name1) || "나",
     text: text
   };
-  try { await updateDoc(doc(db, REVIEW_COL, r.id), { comments: rvCommentsOf(r).concat([c]) }); }
+  try { await updateDoc(doc(db, REVIEW_COL, r.id), { comments: arrayUnion(c) }); }
   catch (e) { toast("남기지 못했어요."); throw e; }
 }
 async function delReviewComment(r, cid) {
@@ -4502,7 +4517,7 @@ async function sendParaComment(key, idx, text) {
   var c = { cid: "c" + Date.now() + Math.random().toString(36).slice(2, 6), at: Date.now(), author: commentAuthor || "나", text: text, para: key, pIdx: idx, pg: 1 };   /* pg: 순번이 문단(빈 줄로 나눈 덩어리) 기준 */
   var ref = doc(db, MEM_COL, detailCurrent.id);
   try {
-    await setDoc(ref, { comments: commentsOf(detailCurrent).concat([c]) }, { merge: true });
+    await updateDoc(ref, { comments: arrayUnion(c) });   /* 둘이 동시에 남겨도 서로 지우지 않게 */
     addRead("cmt:" + detailCurrent.id + ":" + c.cid);
   } catch (e) { toast("댓글을 남기지 못했어요."); }
 }
