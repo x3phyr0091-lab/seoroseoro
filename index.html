@@ -474,6 +474,23 @@
   .rt-pal-custom { display:flex; align-items:center; gap:7px; margin-top:7px; padding-top:7px; border-top:1px solid var(--card-edge); font-size:12px; color:var(--text-dim); }
   .rt-pal-custom input[type=color] { width:30px; height:24px; min-width:30px; padding:0; border:1px solid var(--card-edge); border-radius:5px; cursor:pointer; background:none; }
   .ce blockquote, .detail-content blockquote, .excerpt blockquote { border-left:3px solid var(--gold); margin:10px 0; padding:6px 0 6px 14px; color:var(--text-dim); font-style:italic; background:rgba(232,138,180,.06); border-radius:0 8px 8px 0; }
+  /* 카드 둘레의 반짝이가 화면 밖으로 삐져나와 폰에서 화면이 옆으로 흔들리던 것 방지 */
+  @media (max-width:760px) { .wrap { overflow-x:clip; } }
+  /* 본문 이미지: 붙여넣은 원래 크기가 커도 화면 밖으로 나가지 않게. 작성자가 정한 크기는 style 의 width:% 로 저장된다 */
+  .ce img, .detail-content img, .excerpt img { max-width:100% !important; height:auto !important; box-sizing:border-box; }
+  .ce img { cursor:pointer; }
+  .ce-field { position:relative; }
+  .img-sizer { position:absolute; z-index:30; display:none; flex-direction:column; justify-content:flex-end; pointer-events:none; outline:2px solid var(--gold); border-radius:2px; }
+  .img-sizer.on { display:flex; }
+  .img-sizer .grip { position:absolute; bottom:-20px; width:40px; height:40px; pointer-events:auto; touch-action:none; cursor:nwse-resize; }
+  .img-sizer .grip::after { content:""; position:absolute; inset:11px; border-radius:50%; background:var(--gold); border:3px solid #fff; box-shadow:0 1px 6px rgba(60,40,55,.5); }
+  .img-sizer .grip.r { right:-20px; } .img-sizer .grip.l { left:-20px; cursor:nesw-resize; }
+  .img-sizer .bar { position:sticky; bottom:26px; align-self:flex-start; margin:0 0 26px 0; display:flex; align-items:center; gap:2px; padding:4px; border-radius:12px; background:rgba(50,34,54,.88); pointer-events:auto; white-space:nowrap; font-family:var(--sans); }
+  .img-sizer.under .bar { position:absolute; bottom:auto; top:100%; margin:24px 0 0; }
+  .img-sizer .bar button { border:none; background:none; color:#fff; font-family:var(--sans); font-size:13px; font-weight:700; height:36px; padding:0 11px; border-radius:9px; cursor:pointer; }
+  .img-sizer .bar button:hover { background:rgba(255,255,255,.16); }
+  @media (max-width:380px) { .img-sizer .bar button { padding:0 7px; font-size:12px; } .img-sizer .bar { gap:0; } }
+  .img-sizer .bar span { color:#ffd3e4; font-size:12.5px; min-width:42px; text-align:center; }
   .ce hr, .detail-content hr, .excerpt hr { border:none; border-top:1px solid var(--card-edge); margin:16px 0; }
   .ce ul, .ce ol, .detail-content ul, .detail-content ol, .excerpt ul, .excerpt ol { padding-left:22px; margin:8px 0; }
   .char-palette { display:flex; flex-wrap:wrap; gap:3px; padding:8px; margin:-2px 0 10px; background:rgba(255,255,255,.5); border:1px solid var(--card-edge); border-radius:12px; }
@@ -1191,7 +1208,7 @@
 
 <div class="overlay" id="addOverlay">
   <div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v125</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
+    <div class="modal-head"><h2 id="addTitle">오늘의 추억</h2><span class="draft-tag" id="draftTag"></span><span class="ver-tag" id="verTag">v126</span><button class="x" id="addClose" aria-label="닫기">×</button></div>
     <div class="modal-body">
       <div class="field">
         <div class="photo-drop" id="photoDrop">📷 사진 더하기 (여러 장 가능, 선택)</div>
@@ -1264,7 +1281,8 @@
       </div>
       <div class="char-palette" id="charPalette" style="display:none"></div>
       <div class="field"><label>제목</label><div class="ce" id="memTitle" contenteditable="true" data-ph="이 날을 한마디로"></div></div>
-      <div class="field"><label>그날의 이야기</label><div class="ce ce-tall" id="memContent" contenteditable="true" data-ph="무엇을 했고, 어떤 기분이었는지 남겨두세요"></div></div>
+      <div class="field ce-field"><label>그날의 이야기</label><div class="ce ce-tall" id="memContent" contenteditable="true" data-ph="무엇을 했고, 어떤 기분이었는지 남겨두세요"></div>
+        <div class="img-sizer" id="imgSizer"><div class="bar"><span id="imgSizerPct"></span><button type="button" data-w="35">작게</button><button type="button" data-w="60">중간</button><button type="button" data-w="100">꽉 차게</button><button type="button" data-w="">원래대로</button></div><div class="grip l" data-dir="-1"></div><div class="grip r" data-dir="1"></div></div></div>
       <div class="field">
         <button type="button" class="mood-toggle" id="moodToggle">
           <span class="mood-toggle-label">그날의 기분</span>
@@ -2307,7 +2325,7 @@ function openAdd(editMem) {
   for (var i = 0; i < auths.length; i++) auths[i].classList.toggle("sel", !!draftAuthor && auths[i].textContent === draftAuthor);
   $("addOverlay").classList.add("active"); document.body.style.overflow = "hidden";
 }
-function closeAdd() { draftPending = false; $("addOverlay").classList.remove("active"); document.body.style.overflow = ""; $("globalClose").classList.remove("on"); }
+function closeAdd() { hideImgSizer(); draftPending = false; $("addOverlay").classList.remove("active"); document.body.style.overflow = ""; $("globalClose").classList.remove("on"); }
 
 var DRAFT_KEY = "mem_draft_v1";
 var DRAFT_DOC = ["settings", "drafts"];
@@ -2353,7 +2371,7 @@ function draftSnapshot() {
   };
 }
 function draftIsEmpty(s) {
-  return !s.title.trim() && !stripTags(s.content).trim() && !s.place.trim() && !s.moods.length;
+  return !s.title.trim() && !stripTags(s.content).trim() && !/<img/i.test(s.content) && !s.place.trim() && !s.moods.length;
 }
 /* 서버에도 올려서 다른 기기에서 이어 쓸 수 있게 한다 */
 function pushDraftToServer(s) {
@@ -2649,12 +2667,13 @@ async function saveMemory() {
   var tEl = $("memTitle"), cEl = $("memContent");
   var titleText = (tEl.textContent || "").trim(), contentText = (cEl.textContent || "").trim();
   var title = titleText ? wrapBoxStyle(tEl) : "";
-  var content = contentText ? wrapBoxStyle(cEl) : "";
+  var hasImg = !!cEl.querySelector("img");       /* 글자 없이 이미지만 넣은 본문도 버리지 않는다 */
+  var content = contentText || hasImg ? wrapBoxStyle(cEl) : "";
   var date = $("memDate").value || todayStr(), place = $("memPlace").value.trim();
   var endDate = $("memEndDate").value || "";
   var pw = ($("memPw").value || "").trim();
   var err = $("addErr");
-  if (!titleText && !contentText) { err.textContent = "제목이나 이야기 중 하나는 적어주세요."; return; }
+  if (!titleText && !contentText && !hasImg) { err.textContent = "제목이나 이야기 중 하나는 적어주세요."; return; }
   err.textContent = "";
   $("saveBtn").disabled = true;
   var editing = editingId;
@@ -3219,6 +3238,69 @@ function setupFloatCloseButtons() {
     if (sc) sc.addEventListener("scroll", updateFloatClose, { passive: true });
   });
 }
+/* ===== 글쓰기: 본문 이미지 크기 조절 =====
+   이미지를 누르면 테두리와 손잡이가 뜬다. 크기는 글 너비에 대한 %로 저장해서 폰과 PC에서 같은 비율로 보인다. */
+var hideImgSizer = function () {};
+function setupImgSizer() {
+  var ce = $("memContent"), box = $("imgSizer"), bar = box.querySelector(".bar"), cur = null;
+  /* % 의 기준이 되는 칸(문단)의 안쪽 너비 */
+  function baseBlock() { var p = cur.parentElement; while (p !== ce && getComputedStyle(p).display === "inline") p = p.parentElement; return p; }
+  function baseWidth() { var p = baseBlock(), cs = getComputedStyle(p); return Math.max(1, p.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)); }
+  function hide() { cur = null; box.classList.remove("on"); }
+  function place() {
+    if (!cur) return;
+    if (!ce.contains(cur)) { hide(); return; }
+    var r = cur.getBoundingClientRect(), f = box.parentNode.getBoundingClientRect();
+    box.style.left = (r.left - f.left) + "px"; box.style.top = (r.top - f.top) + "px";
+    box.style.width = r.width + "px"; box.style.height = r.height + "px";
+    box.classList.add("on"); box.classList.toggle("under", r.height < 110);
+    $("imgSizerPct").textContent = Math.min(100, Math.round(r.width / baseWidth() * 100)) + "%";
+    /* 좁은 이미지가 오른쪽에 있어도 버튼 줄이 화면 밖으로 나가지 않게 */
+    var over = (r.left - f.left) + bar.offsetWidth - f.width;
+    bar.style.marginLeft = (over > 0 ? -over : 0) + "px";
+  }
+  function setWidth(pct) {
+    cur.removeAttribute("width"); cur.removeAttribute("height"); cur.style.removeProperty("height");
+    if (pct) cur.style.width = pct + "%"; else cur.style.removeProperty("width");
+    if (!cur.getAttribute("style")) cur.removeAttribute("style");
+    place();
+  }
+  hideImgSizer = hide;
+  var touch = false;
+  ce.addEventListener("pointerdown", function (e) { touch = e.pointerType === "touch"; });
+  /* 폰에서는 이미지를 눌렀을 때 자판이 올라와 버튼을 가리지 않게 */
+  ce.addEventListener("mousedown", function (e) { if (touch && e.target.tagName === "IMG") e.preventDefault(); });
+  ce.addEventListener("click", function (e) {
+    if (e.target.tagName !== "IMG") { hide(); return; }
+    if (touch && document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+    cur = e.target; place();
+  });
+  ce.addEventListener("input", place);
+  ce.addEventListener("load", place, true);
+  document.addEventListener("pointerdown", function (e) { if (cur && !box.contains(e.target) && e.target !== cur) hide(); });
+  if (window.ResizeObserver) new ResizeObserver(place).observe(ce);
+  box.addEventListener("mousedown", function (e) { e.preventDefault(); });
+  Array.prototype.forEach.call(bar.querySelectorAll("button"), function (b) {
+    b.onclick = function () { if (!cur) return; setWidth(parseInt(b.getAttribute("data-w"), 10) || 0); scheduleDraftSave(); };
+  });
+  Array.prototype.forEach.call(box.querySelectorAll(".grip"), function (g) {
+    var dir = parseInt(g.getAttribute("data-dir"), 10), st = null;
+    g.addEventListener("pointerdown", function (e) {
+      if (!cur) return; e.preventDefault();
+      try { g.setPointerCapture(e.pointerId); } catch (x) {}
+      /* 가운데 정렬이면 양쪽으로 같이 커지므로 두 배로 움직여야 손끝을 따라온다 */
+      st = { x: e.clientX, w: cur.getBoundingClientRect().width, base: baseWidth(), k: getComputedStyle(baseBlock()).textAlign === "center" ? 2 : 1 };
+    });
+    g.addEventListener("pointermove", function (e) {
+      if (!st || !cur) return;
+      var pct = Math.round((st.w + (e.clientX - st.x) * dir * st.k) / st.base * 100);
+      setWidth(pct >= 97 ? 100 : Math.max(10, pct));
+    });
+    function end() { if (!st) return; st = null; scheduleDraftSave(); }
+    g.addEventListener("pointerup", end); g.addEventListener("pointercancel", end);
+  });
+}
+
 /* ===== 고급스러운 움직임 =====
    열기: 누른 자리에서 창이 피어오른다 / 닫기: 뚝 사라지지 않고 가라앉는다 */
 var lastTap = null;
@@ -5422,6 +5504,7 @@ function init() {
   setupFloatCloseButtons();
   setupBackButton();
   setupEffects();
+  setupImgSizer();
   $("galAll").onclick = function (e) { e.stopPropagation(); openPhotoAll(); };
   $("photoAllClose").onclick = closePhotoAll;
   $("photoAllOverlay").addEventListener("click", function (e) { if (e.target === this) closePhotoAll(); });
